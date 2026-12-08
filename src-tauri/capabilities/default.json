@@ -1,0 +1,1 @@
+{"$schema":"../gen/schemas/desktop-schema.json","identifier":"default","description":"Default permissions for the FocusOS main window.","windows":["main"],"permissions":["core:default"]}

@@ -1,0 +1,141 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Goal {
+    pub id: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub category: String,
+    pub status: String,
+    pub target_date: Option<String>,
+    pub progress_mode: String,
+    pub progress_percent: i64,
+    pub total_tasks: i64,
+    pub completed_tasks: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct GoalInput {
+    pub id: Option<String>,
+    pub title: String,
+    pub description: Option<String>,
+    pub category: String,
+    pub status: String,
+    pub target_date: Option<String>,
+    pub progress_mode: String,
+    pub progress_percent: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Project {
+    pub id: String,
+    pub goal_id: Option<String>,
+    pub goal_title: Option<String>,
+    pub name: String,
+    pub description: Option<String>,
+    pub status: String,
+    pub target_date: Option<String>,
+    pub total_tasks: i64,
+    pub completed_tasks: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ProjectInput {
+    pub id: Option<String>,
+    pub goal_id: Option<String>,
+    pub name: String,
+    pub description: Option<String>,
+    pub status: String,
+    pub target_date: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Task {
+    pub id: String,
+    pub project_id: Option<String>,
+    pub project_title: Option<String>,
+    pub goal_id: Option<String>,
+    pub goal_title: Option<String>,
+    pub title: String,
+    pub description: Option<String>,
+    pub category: String,
+    pub priority: String,
+    pub estimated_minutes: i64,
+    pub planned_minutes: i64,
+    pub due_date: Option<String>,
+    pub completion_criteria: Option<String>,
+    pub status: String,
+    pub scheduled_date: Option<String>,
+    pub scheduled_start: Option<String>,
+    pub scheduled_end: Option<String>,
+    pub is_locked: bool,
+    pub completed_at: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TaskInput {
+    pub id: Option<String>,
+    pub project_id: Option<String>,
+    pub goal_id: Option<String>,
+    pub title: String,
+    pub description: Option<String>,
+    pub category: String,
+    pub priority: String,
+    pub estimated_minutes: i64,
+    pub planned_minutes: i64,
+    pub due_date: Option<String>,
+    pub completion_criteria: Option<String>,
+    pub status: String,
+    pub scheduled_date: Option<String>,
+    pub scheduled_start: Option<String>,
+    pub is_locked: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScheduleSettings {
+    pub mode: String,
+    pub day_start: String,
+    pub day_end: String,
+    pub daily_target_minutes: i64,
+    pub break_minutes: i64,
+}
+
+impl Default for ScheduleSettings {
+    fn default() -> Self {
+        Self {
+            mode: "manual".to_string(),
+            day_start: "09:00".to_string(),
+            day_end: "18:00".to_string(),
+            daily_target_minutes: 360,
+            break_minutes: 10,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct TaskSession {
+    pub id: String,
+    pub task_id: String,
+    pub task_title: String,
+    pub started_at: String,
+    pub ended_at: Option<String>,
+    pub status: String,
+    pub elapsed_seconds: i64,
+    pub last_resumed_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DashboardStats {
+    pub active_goals: i64,
+    pub active_projects: i64,
+    pub open_tasks: i64,
+    pub completed_tasks_today: i64,
+    pub planned_minutes_today: i64,
+    pub active_session: Option<TaskSession>,
+}
