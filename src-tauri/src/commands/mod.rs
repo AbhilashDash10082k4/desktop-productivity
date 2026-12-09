@@ -88,8 +88,8 @@ fn get_session_by_id_from_connection(conn: &Connection, session_id: &str) -> Res
     };
     let mut elapsed_seconds = stored_elapsed;
     if status == "active" {
-        if let Some(resumed_at) = last_resumed_at {
-            elapsed_seconds += (Utc::now() - parse_timestamp(&resumed_at)?).num_seconds().max(0);
+        if let Some(resumed_at) = last_resumed_at.as_deref() {
+            elapsed_seconds += (Utc::now() - parse_timestamp(resumed_at)?).num_seconds().max(0);
         }
     }
     Ok(Some(TaskSession { id, task_id, task_title, started_at, ended_at, status, elapsed_seconds, last_resumed_at }))
