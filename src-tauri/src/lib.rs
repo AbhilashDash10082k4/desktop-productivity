@@ -38,7 +38,7 @@ pub fn run() {
                          WHERE status = 'active' AND last_resumed_at IS NOT NULL",
                         [],
                     );
-                }
+                };
             }
         })
         .invoke_handler(tauri::generate_handler![
