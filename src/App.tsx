@@ -21,7 +21,6 @@
  * src/features/calendar/CalendarView.tsx and planner/HorizonPlanner.tsx implement
  * focused screens. Native command code is in src-tauri/src/commands/mod.rs.
  */
-import */
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import {
   Activity, ArrowLeft, ArrowUpRight, CalendarClock, CalendarDays, Check, CheckCircle2, ChevronDown, CircleDot, History,
