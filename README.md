@@ -37,6 +37,8 @@ Goals are generic and user-defined. Progress can be entered manually or calculat
 
 - Create, update and track long-term goals with a title, description, user-defined category, target date, status and progress.
 - Create projects and optionally link them to goals.
+- Open any project to see its complete task list, task-status breakdown, completed and remaining task counts, completion/remaining percentages, overdue tasks, and planned versus estimated effort.
+- Filter project tasks by open/completed status, priority and category; search, edit, complete, start sessions and delete tasks without leaving the project view.
 - Create tasks with priority (P0–P3), category, estimated duration, optional deadline, completion criteria, project and goal links.
 - Choose manual or automatic planning.
 - Manual planning: set task duration and optionally its start time.
