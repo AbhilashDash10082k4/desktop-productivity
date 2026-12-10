@@ -1,0 +1,158 @@
+name: Import local Phase 1 features
+
+on:
+  push:
+    branches:
+      - assistant/push-local-phase1-2026-12-10
+    paths:
+      - "tools/phase1-import/bundle.part*"
+      - ".github/workflows/import-phase1.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  transplant:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the current repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Rebuild and verify the local Git bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          STAGING_REF="assistant/push-local-phase1-2026-12-10"
+          git fetch origin "${STAGING_REF}:refs/remotes/origin/${STAGING_REF}"
+
+          : > /tmp/phase1.bundle.b64
+          for i in $(seq -w 0 21); do
+            git show "refs/remotes/origin/${STAGING_REF}:tools/phase1-import/bundle.part${i}" >> /tmp/phase1.bundle.b64
+          done
+
+          base64 --decode /tmp/phase1.bundle.b64 > /tmp/phase1.bundle
+          git bundle verify /tmp/phase1.bundle
+          git fetch /tmp/phase1.bundle refs/heads/main:refs/remotes/local/phase1
+
+          B03="$(git log refs/remotes/local/phase1 --format='%H%x09%s' | awk -F '\t' '$2 == "feat: add multi-horizon planning and indexed calendar analytics" {print $1; exit}')"
+          E310="$(git log refs/remotes/local/phase1 --format='%H%x09%s' | awk -F '\t' '$2 == "feat: add project task flows and calendar planner screens" {print $1; exit}')"
+          DOCS="$(git log refs/remotes/local/phase1 --format='%H%x09%s' | awk -F '\t' '$2 == "docs: document calendar planning and source file responsibilities" {print $1; exit}')"
+
+          test -n "${B03}"
+          test -n "${E310}"
+          test -n "${DOCS}"
+          echo "Transplant commits: ${B03} ${E310} ${DOCS}"
+
+          git fetch origin main
+          git checkout -B phase1-import origin/main
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git cherry-pick -X theirs "${B03}" "${E310}"
+
+      - name: Preserve remote fixes and apply file documentation
+        shell: bash
+        run: |
+          set -euo pipefail
+          DOCS="$(git log refs/remotes/local/phase1 --format='%H%x09%s' | awk -F '\t' '$2 == "docs: document calendar and source file responsibilities" {print $1; exit}')"
+          if [ -z "${DOCS}" ]; then
+            DOCS="$(git log refs/remotes/local/phase1 --format='%H%x09%s' | awk -F '\t' '$2 == "docs: document calendar planning and source file responsibilities" {print $1; exit}')"
+          fi
+          test -n "${DOCS}"
+
+          # Restore the newer remote session timestamp fix if a nearby feature hunk overlapped it.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("src-tauri/src/commands/mod.rs")
+          s = p.read_text()
+          s = s.replace(
+              "if let Some(resumed_at) = last_resumed_at {",
+              "if let Some(resumed_at) = last_resumed_at.as_deref() {",
+          )
+          s = s.replace("parse_timestamp(&resumed_at)?", "parse_timestamp(resumed_at)?")
+          p.write_text(s)
+
+          # Preserve the newer remote database-guard statement boundary.
+          p = Path("src-tauri/src/lib.rs")
+          s = p.read_text()
+          s = s.replace(
+              "                    );\n                }\n            }\n        })",
+              "                    );\n                };\n            }\n        })",
+          )
+          p.write_text(s)
+          PY
+
+          # Bring across the docs only; keep the current remote README and build configuration.
+          git show "${DOCS}:docs/file-map.md" > docs/file-map.md
+          git show "${DOCS}:docs/domain-model.md" > docs/domain-model.md
+          git show "${DOCS}:docs/planner-behavior.md" > docs/planner-behavior.md
+
+          # Add purpose/connection headers without replacing current Windows build settings.
+          python3 - <<'PY'
+          from pathlib import Path
+
+          def prepend(path, comment, marker):
+              p = Path(path)
+              if not p.exists():
+                  return
+              text = p.read_text()
+              if marker not in text[:600]:
+                  p.write_text(comment + text)
+
+          prepend(".gitignore",
+              "# Purpose: excludes generated dependencies, build output, local environment files and machine-specific artifacts. Connected files: package.json/npm scripts and src-tauri/Cargo.toml/Tauri builds generate these paths.\n",
+              "# Purpose:")
+          prepend("index.html",
+              "<!-- Purpose: Vite HTML entry document containing the React mount node. Connected file: src/main.tsx mounts App into #root; Vite configuration is in vite.config.ts and Tauri points to the built frontend. -->\n",
+              "<!-- Purpose:")
+          prepend("src-tauri/Cargo.toml",
+              "# Purpose: Rust package manifest for the FocusOS Tauri backend. It declares Tauri build integration, SQLite persistence, serialization, time/date and ID dependencies used by src-tauri/src/{lib,commands,db,models,scheduler}.rs.\n",
+              "# Purpose:")
+          prepend("src-tauri/build.rs",
+              "//! Build-script bridge to Tauri. It generates platform application metadata\n//! from tauri.conf.json and is executed by Cargo during native builds.\n",
+              "//! Build-script bridge")
+          prepend("src-tauri/src/main.rs",
+              "//! Native executable entry point. main delegates to the library composition\n//! root in src-tauri/src/lib.rs, which initializes storage and Tauri commands.\n",
+              "//! Native executable entry point")
+          prepend("src/lib/format.ts",
+              "/**\n * Purpose: locale-safe display helpers: formatMinutes and formatDuration render\n * elapsed/planned time; todayLocal creates a local YYYY-MM-DD key; prettyDate\n * renders date-only values without UTC day shifting.\n * Connected files: imported by src/App.tsx and calendar/planner feature screens;\n * it has no Tauri or database dependency.\n */\n",
+              "Purpose: locale-safe display helpers")
+          prepend("src/main.tsx",
+              "/**\n * Purpose: React renderer entry point; mounts the root App component and loads\n * global styles. Connected files: src/App.tsx and src/styles.css; App composes\n * the goal, project, task, planner and calendar feature screens.\n */\n",
+              "Purpose: React renderer entry point")
+          prepend("vite.config.ts",
+              "/**\n * Purpose: configures the Vite React development server and frontend build\n * target used by Tauri. Connected files: package.json invokes Vite; tauri.conf.json\n * points Tauri at the configured dev server and production frontend output.\n */\n",
+              "Purpose: configures the Vite React")
+          PY
+
+          # Document the newly landed feature scope without replacing remote setup instructions.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("README.md")
+          s = p.read_text()
+          heading = "## Implemented planning and calendar features"
+          if heading not in s:
+              s += """
+
+          ## Implemented planning and calendar features
+
+          The desktop app supports generic long-term goals, projects with project-specific tasks, daily scheduling, weekly/monthly/yearly/long-term planning, and a monthly calendar with selected-day analytics. A task remains one canonical record; planning horizons store task-to-period memberships rather than duplicate task records.
+
+          Calendar summaries and selected-day analytics are derived from indexed SQLite task/session records rather than stored as redundant daily snapshots. Session totals are recorded elapsed session time, not verified focus time; automatic screen-activity classification is a later phase.
+
+          Manual and deterministic automatic daily scheduling are supported. Automatic allocation respects task priority, due date, estimates/planned durations, locked blocks and configured working hours.
+          """
+              p.write_text(s)
+          PY
+
+          git add .gitignore README.md index.html docs src-tauri/Cargo.toml src-tauri/build.rs src-tauri/src/main.rs src/lib/format.ts src/main.tsx vite.config.ts src-tauri/src/commands/mod.rs src-tauri/src/lib.rs
+          if ! git diff --cached --quiet; then
+            git commit -m "docs: document planning horizons and calendar analytics"
+          fi
+
+      - name: Push to main without rewriting remote history
+        shell: bash
+        run: git push origin HEAD:main
