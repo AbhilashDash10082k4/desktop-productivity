@@ -100,7 +100,7 @@ Write-Host "FocusOS Windows build environment" -ForegroundColor Cyan
 Write-Host "Visual Studio: $VsInstall"
 Write-Host "MSVC:          $($VcTools.Name)"
 Write-Host "Windows SDK:   $SdkVersion"
-Write-Host "Compiler:      $(& (Join-Path $VcBin 'cl.exe') /Bv 2>&1 | Select-Object -First 1)"
+Write-Host "Compiler:      $(Join-Path $VcBin 'cl.exe')"
 Write-Host "Command:       $Mode"
 Write-Host ""
 
