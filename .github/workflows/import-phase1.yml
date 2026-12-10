@@ -5,7 +5,7 @@ on:
     branches:
       - assistant/push-local-phase1-2026-12-10
     paths:
-      - "tools/phase1-import/bundle.part*"
+      - "tools/phase1-import/bundle.exact.*"
       - ".github/workflows/import-phase1.yml"
 
 permissions:
@@ -15,13 +15,13 @@ jobs:
   transplant:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out the current repository
+      - name: Check out current main
         uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
 
-      - name: Rebuild and verify the local Git bundle
+      - name: Rebuild and verify exact local bundle
         shell: bash
         run: |
           set -euo pipefail
@@ -29,11 +29,13 @@ jobs:
           git fetch origin "${STAGING_REF}:refs/remotes/origin/${STAGING_REF}"
 
           : > /tmp/phase1.bundle.b64
-          for i in $(seq -w 0 21); do
-            git show "refs/remotes/origin/${STAGING_REF}:tools/phase1-import/bundle.part${i}" >> /tmp/phase1.bundle.b64
+          for i in $(seq -w 0 10); do
+            git show "refs/remotes/origin/${STAGING_REF}:tools/phase1-import/bundle.exact.${i}" >> /tmp/phase1.bundle.b64
           done
 
+          test "$(wc -c < /tmp/phase1.bundle.b64)" -eq 106556
           base64 --decode /tmp/phase1.bundle.b64 > /tmp/phase1.bundle
+          printf '%s  %s\n' 'c4b386cefe192d2893033fce0c258bc4fcf199e4d88c359254ad423f2b271396' '/tmp/phase1.bundle' | sha256sum --check
           git bundle verify /tmp/phase1.bundle
           git fetch /tmp/phase1.bundle refs/heads/main:refs/remotes/local/phase1
 
@@ -44,28 +46,24 @@ jobs:
           test -n "${B03}"
           test -n "${E310}"
           test -n "${DOCS}"
-          echo "Transplant commits: ${B03} ${E310} ${DOCS}"
+          echo "Verified source commits: ${B03} ${E310} ${DOCS}"
 
           git fetch origin main
           git checkout -B phase1-import origin/main
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
           git cherry-pick -X theirs "${B03}" "${E310}"
 
-      - name: Preserve remote fixes and apply file documentation
+      - name: Preserve remote fixes and selectively apply documentation
         shell: bash
         run: |
           set -euo pipefail
-          DOCS="$(git log refs/remotes/local/phase1 --format='%H%x09%s' | awk -F '\t' '$2 == "docs: document calendar and source file responsibilities" {print $1; exit}')"
-          if [ -z "${DOCS}" ]; then
-            DOCS="$(git log refs/remotes/local/phase1 --format='%H%x09%s' | awk -F '\t' '$2 == "docs: document calendar planning and source file responsibilities" {print $1; exit}')"
-          fi
+          DOCS="$(git log refs/remotes/local/phase1 --format='%H%x09%s' | awk -F '\t' '$2 == "docs: document calendar planning and source file responsibilities" {print $1; exit}')"
           test -n "${DOCS}"
 
-          # Restore the newer remote session timestamp fix if a nearby feature hunk overlapped it.
           python3 - <<'PY'
           from pathlib import Path
+
           p = Path("src-tauri/src/commands/mod.rs")
           s = p.read_text()
           s = s.replace(
@@ -75,7 +73,6 @@ jobs:
           s = s.replace("parse_timestamp(&resumed_at)?", "parse_timestamp(resumed_at)?")
           p.write_text(s)
 
-          # Preserve the newer remote database-guard statement boundary.
           p = Path("src-tauri/src/lib.rs")
           s = p.read_text()
           s = s.replace(
@@ -85,12 +82,10 @@ jobs:
           p.write_text(s)
           PY
 
-          # Bring across the docs only; keep the current remote README and build configuration.
           git show "${DOCS}:docs/file-map.md" > docs/file-map.md
           git show "${DOCS}:docs/domain-model.md" > docs/domain-model.md
           git show "${DOCS}:docs/planner-behavior.md" > docs/planner-behavior.md
 
-          # Add purpose/connection headers without replacing current Windows build settings.
           python3 - <<'PY'
           from pathlib import Path
 
@@ -128,23 +123,13 @@ jobs:
               "Purpose: configures the Vite React")
           PY
 
-          # Document the newly landed feature scope without replacing remote setup instructions.
           python3 - <<'PY'
           from pathlib import Path
           p = Path("README.md")
           s = p.read_text()
           heading = "## Implemented planning and calendar features"
           if heading not in s:
-              s += """
-
-          ## Implemented planning and calendar features
-
-          The desktop app supports generic long-term goals, projects with project-specific tasks, daily scheduling, weekly/monthly/yearly/long-term planning, and a monthly calendar with selected-day analytics. A task remains one canonical record; planning horizons store task-to-period memberships rather than duplicate task records.
-
-          Calendar summaries and selected-day analytics are derived from indexed SQLite task/session records rather than stored as redundant daily snapshots. Session totals are recorded elapsed session time, not verified focus time; automatic screen-activity classification is a later phase.
-
-          Manual and deterministic automatic daily scheduling are supported. Automatic allocation respects task priority, due date, estimates/planned durations, locked blocks and configured working hours.
-          """
+              s += """\n\n## Implemented planning and calendar features\n\nThe desktop app supports generic long-term goals, projects with project-specific tasks, daily scheduling, weekly/monthly/yearly/long-term planning, and a monthly calendar with selected-day analytics. A task remains one canonical record; planning horizons store task-to-period memberships rather than duplicate task records.\n\nCalendar summaries and selected-day analytics are derived from indexed SQLite task/session records rather than stored as redundant daily snapshots. Session totals are recorded elapsed session time, not verified focus time; automatic screen-activity classification is a later phase.\n\nManual and deterministic automatic daily scheduling are supported. Automatic allocation respects task priority, due date, estimates/planned durations, locked blocks and configured working hours.\n"""
               p.write_text(s)
           PY
 
@@ -152,6 +137,10 @@ jobs:
           if ! git diff --cached --quiet; then
             git commit -m "docs: document planning horizons and calendar analytics"
           fi
+
+          echo "Resulting commit stack:"
+          git log -3 --oneline
+          git status --short
 
       - name: Push to main without rewriting remote history
         shell: bash
