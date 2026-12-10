@@ -202,3 +202,12 @@ src-tauri/
 ## License
 
 No project license has been selected yet. Until one is added, normal copyright restrictions apply; do not assume that this repository is open source or that it can be redistributed commercially.
+
+
+## Implemented planning and calendar features
+
+The desktop app supports generic long-term goals, projects with project-specific tasks, daily scheduling, weekly/monthly/yearly/long-term planning, and a monthly calendar with selected-day analytics. A task remains one canonical record; planning horizons store task-to-period memberships rather than duplicate task records.
+
+Calendar summaries and selected-day analytics are derived from indexed SQLite task/session records rather than stored as redundant daily snapshots. Session totals are recorded elapsed session time, not verified focus time; automatic screen-activity classification is a later phase.
+
+Manual and deterministic automatic daily scheduling are supported. Automatic allocation respects task priority, due date, estimates/planned durations, locked blocks and configured working hours.

@@ -1,3 +1,4 @@
+# Purpose: Rust package manifest for the FocusOS Tauri backend. It declares Tauri build integration, SQLite persistence, serialization, time/date and ID dependencies used by src-tauri/src/{lib,commands,db,models,scheduler}.rs.
 [package]
 name = "focusos"
 version = "0.1.0"
