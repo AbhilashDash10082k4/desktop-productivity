@@ -54,3 +54,41 @@
 .project-detail-task-list{margin-top:12px}
 @media(max-width:900px){.project-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.project-status-breakdown{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:720px){.project-card-expanded{flex-wrap:wrap}.project-open-button{min-width:calc(100% - 54px)}.project-card-actions{margin-left:auto}.project-detail-topbar{align-items:flex-start}.project-detail-topbar .card-actions{flex-wrap:wrap;justify-content:flex-end}.project-overview-top{gap:10px}.project-overview-meta{gap:8px;flex-direction:column;align-items:flex-start}.project-effort-row{gap:10px;flex-direction:column;align-items:flex-start}.project-task-toolbar{align-items:stretch}.project-task-toolbar .search-input,.project-task-toolbar .project-filter{width:100%;max-width:none}.project-task-toolbar .segmented{align-self:flex-start}.project-status-breakdown{gap:6px}.project-status-breakdown>div{padding:8px}}
+
+
+/* Long-term goal dashboards and task-aware goal cards. */
+.goal-open-button{display:inline-flex;align-items:center;gap:6px;margin-top:13px;padding:7px 0 1px;border:0;background:transparent;color:#91b9eb;font-size:9px;font-weight:600}
+.goal-open-button:hover{color:#c2dcff}
+.goal-open-button:focus-visible,.goal-back-button:focus-visible{outline:2px solid #75a9ec;outline-offset:4px;border-radius:6px}
+.goal-detail-topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 13px}
+.goal-back-button{display:inline-flex;align-items:center;gap:7px;padding:6px 2px;border:0;background:transparent;color:#91b9eb;font-size:10px}
+.goal-dashboard-page .page-intro{margin-bottom:15px}
+.goal-overview-panel,.goal-breakdown-panel,.goal-projects-panel,.goal-task-analyzer{padding:17px 18px;border:1px solid #253448;border-radius:12px;background:#111a27}
+.goal-overview-top{display:flex;align-items:flex-start;justify-content:space-between;gap:20px}
+.goal-overview-meta{margin-top:12px}
+.goal-completion-value{display:flex;flex-direction:column;align-items:flex-end;flex:none}
+.goal-completion-value strong{font-size:27px;line-height:1;color:#a7ccff;letter-spacing:-.8px}
+.goal-completion-value span{margin-top:5px;color:#8495aa;font-size:8px;text-transform:uppercase;letter-spacing:.8px}
+.goal-effort-row{display:flex;align-items:center;gap:20px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px solid #263448}
+.goal-effort-row>span{display:flex;align-items:center;gap:6px;color:#8394a9;font-size:9px}
+.goal-effort-row strong{color:#d7e3f2;font-size:10px}
+.goal-stat-grid{margin:13px 0}
+.goal-status-breakdown{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.goal-status-breakdown>div{display:flex;align-items:center;gap:7px;min-width:0;padding:10px 11px;border:1px solid #29394e;border-radius:8px;background:#162334}
+.goal-status-breakdown>div>span:nth-child(2){flex:1;min-width:0;color:#8c9db2;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.goal-status-breakdown strong{color:#e1eaf6;font-size:13px;font-variant-numeric:tabular-nums}
+.goal-projects-panel,.goal-task-analyzer{margin-top:13px}
+.goal-project-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.goal-project-card{padding:13px;border:1px solid #29394e;border-radius:9px;background:#162334;min-width:0}
+.goal-project-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.goal-project-card h4{margin:0;color:#e1eaf6;font-size:11px}
+.goal-project-card p{margin:5px 0 0;color:#8394a9;font-size:9px;line-height:1.5}
+.goal-project-meta{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap;margin-top:12px;color:#8495aa;font-size:8px}
+.goal-project-meta span{display:inline-flex;align-items:center;gap:5px}
+.goal-project-empty{padding:17px 12px;border:1px dashed #2b3c52;border-radius:9px;color:#8292a7;font-size:9px;line-height:1.6}
+.goal-task-toolbar{justify-content:flex-start;margin-bottom:12px}
+.goal-task-toolbar .search-input{flex:1;min-width:180px;width:auto}
+.goal-task-toolbar .project-filter{min-width:130px}
+.goal-detail-task-list{margin-top:12px}
+@media(max-width:900px){.goal-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.goal-status-breakdown{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:720px){.goal-detail-topbar{align-items:flex-start}.goal-detail-topbar .card-actions{flex-wrap:wrap;justify-content:flex-end}.goal-overview-top{gap:10px}.goal-overview-meta{gap:8px;flex-direction:column;align-items:flex-start}.goal-effort-row{gap:10px;flex-direction:column;align-items:flex-start}.goal-project-list{grid-template-columns:1fr}.goal-task-toolbar{align-items:stretch}.goal-task-toolbar .search-input,.goal-task-toolbar .project-filter{width:100%;max-width:none}.goal-task-toolbar .segmented{align-self:flex-start}.goal-status-breakdown{gap:6px}.goal-status-breakdown>div{padding:8px}}
