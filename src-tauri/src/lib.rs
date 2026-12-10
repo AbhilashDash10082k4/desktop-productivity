@@ -1,3 +1,12 @@
+//! Tauri application entry and composition root.
+//! Meaning: opens the per-user SQLite database, manages shared AppState, pauses
+//! an active session on a normal window close, and registers every frontend
+//! command. `AppState` holds the shared mutex-protected connection and database path;
+//! `run` initializes it, handles close-time session pausing and registers the
+//! command handlers. `run` is called by src-tauri/src/main.rs.
+//! Connected files: db/mod.rs creates storage; commands/mod.rs exposes commands;
+//! models/mod.rs defines their serialized contracts; tauri.conf.json sets app
+//! and build configuration.
 mod commands;
 mod db;
 mod models;
@@ -60,7 +69,12 @@ pub fn run() {
             commands::list_recent_sessions,
             commands::start_task_session,
             commands::set_task_session_state,
-            commands::get_dashboard_stats
+            commands::get_dashboard_stats,
+            commands::list_planner_entries,
+            commands::save_planner_entry,
+            commands::delete_planner_entry,
+            commands::get_calendar_month_summary,
+            commands::get_day_analytics
         ])
         .run(tauri::generate_context!())
         .expect("FocusOS failed to start");

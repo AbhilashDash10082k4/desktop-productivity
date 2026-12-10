@@ -1,5 +1,25 @@
+//! Tauri command layer for the desktop UI.
+//! Meaning: validates command inputs and runs the local goal/project/task,
+//! schedule/session, planning-horizon and calendar operations.
+//! Helper map: connection locks AppState's DB; now/new_id create timestamps and
+//! IDs; date_time/parse_timestamp/local_date_start_utc handle date conversions;
+//! read_goal/read_project/read_task map SQLite rows; get_session_by_id_from_connection
+//! and get_active_session_from_connection reload timer state; TASK_SELECT defines
+//! the canonical task/project/goal join used by task queries.
+//! Command map: get_app_info reads app metadata; list_goals/save_goal/delete_goal,
+//! list_projects/save_project/delete_project and list_tasks/save_task/set_task_status/
+//! delete_task manage entities; get_schedule_settings/save_schedule_settings and
+//! generate_daily_plan manage daily allocation; get_active_session/list_recent_sessions/
+//! start_task_session/set_task_session_state manage timers; get_dashboard_stats
+//! builds overview counts; list_planner_entries/save_planner_entry/delete_planner_entry
+//! manage horizon membership; get_calendar_month_summary returns month aggregates;
+//! get_day_analytics returns selected-day detail.
+//! Connected files: commands are registered in src-tauri/src/lib.rs and invoked
+//! by src/lib/api.ts. They use models/mod.rs, db/mod.rs and scheduler.rs; AppState
+//! is defined in src-tauri/src/lib.rs.
+
 use crate::{models::*, AppState};
-use chrono::{DateTime, Duration, Local, NaiveDate, NaiveTime, Timelike, Utc};
+use chrono::{DateTime, Duration, Local, NaiveDate, NaiveTime, TimeZone, Timelike, Utc};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use tauri::State;
 use uuid::Uuid;
@@ -36,6 +56,15 @@ fn parse_timestamp(value: &str) -> Result<DateTime<Utc>, String> {
     DateTime::parse_from_rfc3339(value)
         .map(|parsed| parsed.with_timezone(&Utc))
         .map_err(|_| "Stored session timestamp is invalid.".to_string())
+}
+
+/// Converts the start of a local calendar date to UTC for indexed timestamp ranges.
+fn local_date_start_utc(day: NaiveDate) -> Result<DateTime<Utc>, String> {
+    let midnight = day.and_hms_opt(0, 0, 0).ok_or_else(|| "Invalid local date boundary.".to_string())?;
+    let local = Local.from_local_datetime(&midnight).single()
+        .or_else(|| Local.from_local_datetime(&midnight).earliest())
+        .ok_or_else(|| "Could not resolve local date boundary.".to_string())?;
+    Ok(local.with_timezone(&Utc))
 }
 
 fn read_goal(row: &Row<'_>) -> rusqlite::Result<Goal> {
@@ -259,7 +288,7 @@ pub fn save_task(input: TaskInput, state: State<'_, AppState>) -> Result<Task, S
          category=excluded.category,priority=excluded.priority,estimated_minutes=excluded.estimated_minutes,planned_minutes=excluded.planned_minutes,
          due_date=excluded.due_date,completion_criteria=excluded.completion_criteria,status=excluded.status,scheduled_date=excluded.scheduled_date,
          scheduled_start=excluded.scheduled_start,scheduled_end=excluded.scheduled_end,is_locked=excluded.is_locked,
-         completed_at=CASE WHEN excluded.status='completed' THEN COALESCE(tasks.completed_at,excluded.completed_at) ELSE NULL END,
+         completed_at=CASE WHEN excluded.status='completed' THEN COALESCE(tasks.completed_at,excluded.completed_at) ELSE tasks.completed_at END,
          updated_at=excluded.updated_at",
         params![id,input.project_id,input.goal_id,title,input.description,if input.category.trim().is_empty(){"General"}else{input.category.trim()},priority,estimated,planned,input.due_date,input.completion_criteria,status,input.scheduled_date,input.scheduled_start,scheduled_end,if input.is_locked{1}else{0},completed_at,stamp],
     ).map_err(|error| error.to_string())?;
@@ -274,7 +303,12 @@ pub fn set_task_status(task_id: String, status: String, state: State<'_, AppStat
     }
     let completed_at = if status == "completed" { Some(now()) } else { None };
     let conn = connection(&state)?;
-    conn.execute("UPDATE tasks SET status=?1,completed_at=?2,updated_at=?3 WHERE id=?4", params![status,completed_at,now(),task_id])
+    conn.execute(
+        "UPDATE tasks SET status=?1,
+         completed_at=CASE WHEN ?1='completed' THEN COALESCE(completed_at,?2) ELSE completed_at END,
+         updated_at=?3 WHERE id=?4",
+        params![status,completed_at,now(),task_id],
+    )
         .map_err(|error| error.to_string())?;
     Ok(())
 }
@@ -408,7 +442,8 @@ pub fn start_task_session(task_id: String, state: State<'_, AppState>) -> Result
     if open_count > 0 { return Err("Finish or cancel the current session before starting another task.".to_string()); }
     let id = new_id();
     let stamp = now();
-    conn.execute("INSERT INTO task_sessions (id,task_id,started_at,last_resumed_at,status,elapsed_seconds,created_at) VALUES (?1,?2,?3,?3,'active',0,?3)", params![id,task_id,stamp])
+    let session_day = Local::now().format("%Y-%m-%d").to_string();
+    conn.execute("INSERT INTO task_sessions (id,task_id,started_at,last_resumed_at,status,elapsed_seconds,created_at,session_day) VALUES (?1,?2,?3,?3,'active',0,?3,?4)", params![id,task_id,stamp,session_day])
         .map_err(|error| error.to_string())?;
     conn.execute("UPDATE tasks SET status='in_progress',updated_at=?1 WHERE id=?2 AND status='todo'", params![stamp,task_id]).map_err(|error| error.to_string())?;
     get_active_session_from_connection(&conn)?.ok_or_else(|| "Session started but could not be reloaded.".to_string())
@@ -461,4 +496,193 @@ pub fn get_dashboard_stats(state: State<'_, AppState>) -> Result<DashboardStats,
     let planned_minutes_today = conn.query_row("SELECT COALESCE(SUM(planned_minutes),0) FROM tasks WHERE scheduled_date=?1", params![today], |row| row.get(0)).map_err(|error| error.to_string())?;
     let active_session = get_active_session_from_connection(&conn)?;
     Ok(DashboardStats { active_goals, active_projects, open_tasks, completed_tasks_today, planned_minutes_today, active_session })
+}
+
+
+/// Lists task assignments for one exact planning period.
+#[tauri::command]
+pub fn list_planner_entries(horizon: String, period_start: String, state: State<'_, AppState>) -> Result<Vec<PlannerEntry>, String> {
+    if !["week", "month", "year", "long_term"].contains(&horizon.as_str()) {
+        return Err("Unsupported planning horizon.".to_string());
+    }
+    NaiveDate::parse_from_str(&period_start, "%Y-%m-%d").map_err(|_| "Period start must use YYYY-MM-DD format.".to_string())?;
+    let conn = connection(&state)?;
+    let mut statement = conn.prepare(
+        "SELECT e.id,e.task_id,t.title,t.status,t.priority,p.name,g.title,e.horizon,e.period_start,e.period_end,e.note,e.created_at
+         FROM task_plan_entries e JOIN tasks t ON t.id=e.task_id
+         LEFT JOIN projects p ON p.id=t.project_id
+         LEFT JOIN goals g ON g.id=COALESCE(t.goal_id,p.goal_id)
+         WHERE e.horizon=?1 AND e.period_start=?2
+         ORDER BY CASE t.priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 ELSE 3 END,
+                  t.due_date IS NULL,t.due_date,t.created_at"
+    ).map_err(|error| error.to_string())?;
+    let rows = statement.query_map(params![horizon,period_start], |row| Ok(PlannerEntry {
+        id: row.get(0)?, task_id: row.get(1)?, task_title: row.get(2)?, task_status: row.get(3)?,
+        priority: row.get(4)?, project_title: row.get(5)?, goal_title: row.get(6)?, horizon: row.get(7)?,
+        period_start: row.get(8)?, period_end: row.get(9)?, note: row.get(10)?, created_at: row.get(11)?,
+    })).map_err(|error| error.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())
+}
+
+/// Adds an existing task to a weekly, monthly, yearly or long-term plan.
+#[tauri::command]
+pub fn save_planner_entry(input: PlannerEntryInput, state: State<'_, AppState>) -> Result<PlannerEntry, String> {
+    if !["week", "month", "year", "long_term"].contains(&input.horizon.as_str()) {
+        return Err("Unsupported planning horizon.".to_string());
+    }
+    let start = NaiveDate::parse_from_str(&input.period_start, "%Y-%m-%d")
+        .map_err(|_| "Period start must use YYYY-MM-DD format.".to_string())?;
+    if let Some(end_value) = input.period_end.as_deref() {
+        let end = NaiveDate::parse_from_str(end_value, "%Y-%m-%d")
+            .map_err(|_| "Period end must use YYYY-MM-DD format.".to_string())?;
+        if end < start { return Err("Period end cannot be before period start.".to_string()); }
+    }
+    let id = input.id.unwrap_or_else(new_id);
+    let stamp = now();
+    let conn = connection(&state)?;
+    let task_exists: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1)", params![input.task_id], |row| row.get(0))
+        .map_err(|error| error.to_string())?;
+    if !task_exists { return Err("The selected task no longer exists.".to_string()); }
+    conn.execute(
+        "INSERT INTO task_plan_entries (id,task_id,horizon,period_start,period_end,note,created_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7)
+         ON CONFLICT(task_id,horizon,period_start) DO UPDATE SET period_end=excluded.period_end,note=excluded.note",
+        params![id,input.task_id,input.horizon,input.period_start,input.period_end,input.note,stamp],
+    ).map_err(|error| error.to_string())?;
+    drop(conn);
+    list_planner_entries(input.horizon, input.period_start, state)?.into_iter()
+        .find(|entry| entry.task_id == input.task_id)
+        .ok_or_else(|| "Planner entry was saved but could not be reloaded.".to_string())
+}
+
+/// Removes a task's membership from a single planning period without deleting the task.
+#[tauri::command]
+pub fn delete_planner_entry(entry_id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let conn = connection(&state)?;
+    conn.execute("DELETE FROM task_plan_entries WHERE id=?1", params![entry_id])
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+/// Returns only non-empty dates for a calendar range, using grouped SQL aggregates.
+#[tauri::command]
+pub fn get_calendar_month_summary(start_date: String, end_date_exclusive: String, state: State<'_, AppState>) -> Result<Vec<CalendarDaySummary>, String> {
+    let start = NaiveDate::parse_from_str(&start_date, "%Y-%m-%d").map_err(|_| "Start date must use YYYY-MM-DD format.".to_string())?;
+    let end = NaiveDate::parse_from_str(&end_date_exclusive, "%Y-%m-%d").map_err(|_| "End date must use YYYY-MM-DD format.".to_string())?;
+    if end <= start || (end - start).num_days() > 370 { return Err("Calendar range must be between 1 and 370 days.".to_string()); }
+
+    let conn = connection(&state)?;
+    let mut days = std::collections::BTreeMap::<String, CalendarDaySummary>::new();
+    {
+        let mut statement = conn.prepare(
+            "SELECT scheduled_date,COUNT(*),COALESCE(SUM(planned_minutes),0)
+             FROM tasks WHERE scheduled_date>=?1 AND scheduled_date<?2 GROUP BY scheduled_date"
+        ).map_err(|error| error.to_string())?;
+        let rows = statement.query_map(params![start_date,end_date_exclusive], |row| Ok((
+            row.get::<_,String>(0)?, row.get::<_,i64>(1)?, row.get::<_,i64>(2)?
+        ))).map_err(|error| error.to_string())?;
+        for row in rows {
+            let (day,count,planned) = row.map_err(|error| error.to_string())?;
+            let summary = days.entry(day.clone()).or_insert_with(|| CalendarDaySummary { day, ..Default::default() });
+            summary.scheduled_tasks = count;
+            summary.planned_minutes = planned;
+        }
+    }
+    {
+        let start_utc = local_date_start_utc(start)?.to_rfc3339();
+        let end_utc = local_date_start_utc(end)?.to_rfc3339();
+        let mut statement = conn.prepare(
+            "SELECT date(completed_at,'localtime'),COUNT(*) FROM tasks
+             WHERE completed_at>=?1 AND completed_at<?2 GROUP BY date(completed_at,'localtime')"
+        ).map_err(|error| error.to_string())?;
+        let rows = statement.query_map(params![start_utc,end_utc], |row| Ok((row.get::<_,String>(0)?,row.get::<_,i64>(1)?)))
+            .map_err(|error| error.to_string())?;
+        for row in rows {
+            let (day,count) = row.map_err(|error| error.to_string())?;
+            days.entry(day.clone()).or_insert_with(|| CalendarDaySummary { day, ..Default::default() }).completed_tasks = count;
+        }
+    }
+    {
+        let mut statement = conn.prepare(
+            "SELECT due_date,COUNT(*) FROM tasks WHERE due_date>=?1 AND due_date<?2 GROUP BY due_date"
+        ).map_err(|error| error.to_string())?;
+        let rows = statement.query_map(params![start_date,end_date_exclusive], |row| Ok((row.get::<_,String>(0)?,row.get::<_,i64>(1)?)))
+            .map_err(|error| error.to_string())?;
+        for row in rows {
+            let (day,count) = row.map_err(|error| error.to_string())?;
+            days.entry(day.clone()).or_insert_with(|| CalendarDaySummary { day, ..Default::default() }).due_tasks = count;
+        }
+    }
+    {
+        let mut statement = conn.prepare(
+            "SELECT session_day,COUNT(*),SUM(elapsed_seconds + CASE WHEN status='active' AND last_resumed_at IS NOT NULL
+                 THEN MAX(0,CAST((julianday('now')-julianday(last_resumed_at))*86400 AS INTEGER)) ELSE 0 END)
+             FROM task_sessions WHERE session_day>=?1 AND session_day<?2 GROUP BY session_day"
+        ).map_err(|error| error.to_string())?;
+        let rows = statement.query_map(params![start_date,end_date_exclusive], |row| Ok((
+            row.get::<_,String>(0)?, row.get::<_,i64>(1)?, row.get::<_,i64>(2)?
+        ))).map_err(|error| error.to_string())?;
+        for row in rows {
+            let (day,count,seconds) = row.map_err(|error| error.to_string())?;
+            let summary = days.entry(day.clone()).or_insert_with(|| CalendarDaySummary { day, ..Default::default() });
+            summary.session_count = count;
+            summary.tracked_seconds = seconds;
+        }
+    }
+    Ok(days.into_values().collect())
+}
+
+/// Loads selected-day tasks and their recorded session totals; no duplicate summary rows are stored.
+#[tauri::command]
+pub fn get_day_analytics(day: String, state: State<'_, AppState>) -> Result<DayAnalytics, String> {
+    NaiveDate::parse_from_str(&day, "%Y-%m-%d").map_err(|_| "Day must use YYYY-MM-DD format.".to_string())?;
+    let conn = connection(&state)?;
+    let local_day = NaiveDate::parse_from_str(&day, "%Y-%m-%d").map_err(|_| "Day must use YYYY-MM-DD format.".to_string())?;
+    let start_utc = local_date_start_utc(local_day)?.to_rfc3339();
+    let next_day = local_day.succ_opt().ok_or_else(|| "Selected day is outside the supported range.".to_string())?;
+    let end_utc = local_date_start_utc(next_day)?.to_rfc3339();
+    let (scheduled_tasks,planned_minutes): (i64,i64) = conn.query_row(
+        "SELECT COUNT(*),COALESCE(SUM(planned_minutes),0) FROM tasks WHERE scheduled_date=?1",
+        params![day], |row| Ok((row.get(0)?,row.get(1)?))
+    ).map_err(|error| error.to_string())?;
+    let completed_tasks: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM tasks WHERE completed_at>=?1 AND completed_at<?2",
+        params![start_utc,end_utc], |row| row.get(0)
+    ).map_err(|error| error.to_string())?;
+    let open_tasks: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM tasks WHERE scheduled_date=?1 AND status<>'completed'",
+        params![day], |row| row.get(0)
+    ).map_err(|error| error.to_string())?;
+    let due_tasks: i64 = conn.query_row("SELECT COUNT(*) FROM tasks WHERE due_date=?1", params![day], |row| row.get(0))
+        .map_err(|error| error.to_string())?;
+    let (session_count,tracked_seconds): (i64,i64) = conn.query_row(
+        "SELECT COUNT(*),COALESCE(SUM(elapsed_seconds + CASE WHEN status='active' AND last_resumed_at IS NOT NULL
+             THEN MAX(0,CAST((julianday('now')-julianday(last_resumed_at))*86400 AS INTEGER)) ELSE 0 END),0)
+         FROM task_sessions WHERE session_day=?1", params![day], |row| Ok((row.get(0)?,row.get(1)?))
+    ).map_err(|error| error.to_string())?;
+    let mut statement = conn.prepare(
+        "SELECT t.id,t.title,t.status,t.priority,p.name,t.scheduled_start,t.scheduled_end,t.planned_minutes,
+                CASE WHEN t.due_date=?1 THEN 1 ELSE 0 END,
+                CASE WHEN t.completed_at>=?2 AND t.completed_at<?3 THEN 1 ELSE 0 END,
+                COALESCE(ss.session_count,0),COALESCE(ss.tracked_seconds,0)
+         FROM tasks t LEFT JOIN projects p ON p.id=t.project_id
+         LEFT JOIN (
+             SELECT task_id,COUNT(*) AS session_count,
+                    SUM(elapsed_seconds + CASE WHEN status='active' AND last_resumed_at IS NOT NULL
+                        THEN MAX(0,CAST((julianday('now')-julianday(last_resumed_at))*86400 AS INTEGER)) ELSE 0 END) AS tracked_seconds
+             FROM task_sessions WHERE session_day=?1 GROUP BY task_id
+         ) ss ON ss.task_id=t.id
+         WHERE t.scheduled_date=?1 OR t.due_date=?1 OR ss.task_id IS NOT NULL OR (t.completed_at>=?2 AND t.completed_at<?3)
+         ORDER BY CASE t.status WHEN 'in_progress' THEN 0 WHEN 'todo' THEN 1 WHEN 'blocked' THEN 2 ELSE 3 END,
+                  CASE t.priority WHEN 'P0' THEN 0 WHEN 'P1' THEN 1 WHEN 'P2' THEN 2 ELSE 3 END,t.title"
+    ).map_err(|error| error.to_string())?;
+    let rows = statement.query_map(params![day,start_utc,end_utc], |row| Ok(TaskDayAnalytics {
+        task_id: row.get(0)?, title: row.get(1)?, status: row.get(2)?, priority: row.get(3)?,
+        project_title: row.get(4)?, scheduled_start: row.get(5)?, scheduled_end: row.get(6)?,
+        planned_minutes: row.get(7)?, due_on_day: row.get::<_,i64>(8)? != 0,
+        completed_on_day: row.get::<_,i64>(9)? != 0,
+        session_count: row.get(10)?, tracked_seconds: row.get(11)?,
+    })).map_err(|error| error.to_string())?;
+    let tasks = rows.collect::<Result<Vec<_>,_>>().map_err(|error| error.to_string())?;
+    Ok(DayAnalytics { day, scheduled_tasks, completed_tasks, due_tasks, planned_minutes, tracked_seconds, session_count, open_tasks, tasks })
 }

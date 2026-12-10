@@ -1,3 +1,10 @@
+/**
+ * Purpose: shared frontend representations of persisted goals, projects, tasks,
+ * planning assignments, sessions and calendar analytics.
+ * Connected files: src/lib/api.ts maps these types to Tauri commands; src/App.tsx,
+ * src/features/calendar/CalendarView.tsx and src/features/planner/HorizonPlanner.tsx
+ * consume them. Rust equivalents live in src-tauri/src/models/mod.rs.
+ */
 export type GoalStatus = 'active' | 'paused' | 'completed' | 'archived';
 export type TaskStatus = 'todo' | 'in_progress' | 'blocked' | 'completed';
 export type Priority = 'P0' | 'P1' | 'P2' | 'P3';
@@ -81,4 +88,53 @@ export interface DashboardStats {
   completed_tasks_today: number;
   planned_minutes_today: number;
   active_session: TaskSession | null;
+}
+
+export type PlanHorizon = 'week' | 'month' | 'year' | 'long_term';
+
+/** A task's membership in one planning horizon and period. */
+export interface PlannerEntry {
+  id: string;
+  task_id: string;
+  task_title: string;
+  task_status: TaskStatus;
+  priority: Priority;
+  project_title: string | null;
+  goal_title: string | null;
+  horizon: PlanHorizon;
+  period_start: string;
+  period_end: string | null;
+  note: string | null;
+  created_at: string;
+}
+
+/** Aggregated calendar day metrics; derived from tasks and sessions at read time. */
+export interface CalendarDaySummary {
+  day: string;
+  scheduled_tasks: number;
+  completed_tasks: number;
+  due_tasks: number;
+  planned_minutes: number;
+  tracked_seconds: number;
+  session_count: number;
+}
+
+export interface TaskDayAnalytics {
+  task_id: string;
+  title: string;
+  status: TaskStatus;
+  priority: Priority;
+  project_title: string | null;
+  scheduled_start: string | null;
+  scheduled_end: string | null;
+  planned_minutes: number;
+  due_on_day: boolean;
+  completed_on_day: boolean;
+  session_count: number;
+  tracked_seconds: number;
+}
+
+export interface DayAnalytics extends CalendarDaySummary {
+  open_tasks: number;
+  tasks: TaskDayAnalytics[];
 }

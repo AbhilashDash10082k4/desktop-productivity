@@ -1,5 +1,19 @@
+/**
+ * Purpose: typed wrapper around Tauri `invoke` commands; this is the only
+ * frontend module that knows the native command names and payload casing.
+ * Method map: appInfo reads native metadata; goals/saveGoal/deleteGoal,
+ * projects/saveProject/deleteProject and tasks/saveTask/setTaskStatus/deleteTask
+ * expose entity CRUD; scheduleSettings/saveScheduleSettings/generatePlan configure
+ * daily allocation; activeSession/recentSessions/startSession/sessionAction expose
+ * timer lifecycle; dashboardStats reads overview counts; plannerEntries/
+ * savePlannerEntry/deletePlannerEntry manage horizon membership; calendarMonth/
+ * dayAnalytics read month and selected-day aggregates.
+ * Connected files: invoked by src/App.tsx and feature screens in src/features;
+ * contracts are imported from src/types/domain.ts and implemented in
+ * src-tauri/src/commands/mod.rs.
+ */
 import { invoke } from '@tauri-apps/api/core';
-import type { DashboardStats, GoalItem, ProjectItem, ScheduleSettings, TaskItem, TaskSession } from '../types/domain';
+import type { CalendarDaySummary, DashboardStats, DayAnalytics, GoalItem, PlanHorizon, PlannerEntry, ProjectItem, ScheduleSettings, TaskItem, TaskSession } from '../types/domain';
 
 export const api = {
   appInfo: () => invoke<{ name: string; version: string; database_path: string; storage: string }>('get_app_info'),
@@ -25,4 +39,9 @@ export const api = {
   startSession: (taskId: string) => invoke<TaskSession>('start_task_session', { taskId }),
   sessionAction: (sessionId: string, action: 'pause' | 'resume' | 'finish' | 'cancel') => invoke<TaskSession>('set_task_session_state', { sessionId, action }),
   dashboardStats: () => invoke<DashboardStats>('get_dashboard_stats'),
+  plannerEntries: (horizon: PlanHorizon, periodStart: string) => invoke<PlannerEntry[]>('list_planner_entries', { horizon, periodStart }),
+  savePlannerEntry: (input: { id?: string; task_id: string; horizon: PlanHorizon; period_start: string; period_end: string | null; note: string | null }) => invoke<PlannerEntry>('save_planner_entry', { input }),
+  deletePlannerEntry: (entryId: string) => invoke<void>('delete_planner_entry', { entryId }),
+  calendarMonth: (startDate: string, endDateExclusive: string) => invoke<CalendarDaySummary[]>('get_calendar_month_summary', { startDate, endDateExclusive }),
+  dayAnalytics: (day: string) => invoke<DayAnalytics>('get_day_analytics', { day }),
 };

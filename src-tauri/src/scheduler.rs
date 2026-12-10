@@ -1,3 +1,10 @@
+//! Deterministic daily time-block allocator.
+//! Type/function map: Allocation is one task's start/end minute interval;
+//! allocate_time_blocks reserves locked intervals, places the supplied ordered
+//! task durations inside the work window and daily target, and inserts configured
+//! breaks between generated blocks. Helpers check free intervals and durations.
+//! Connected files: called by commands/mod.rs during daily-plan generation;
+//! behavior is documented in docs/planner-behavior.md and unit-tested here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Allocation {
     pub task_id: String,

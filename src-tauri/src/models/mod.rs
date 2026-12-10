@@ -1,3 +1,15 @@
+//! Rust domain and command-input models.
+//! Meaning: defines the serialized records exchanged between SQLite commands
+//! and the desktop frontend. Type map: Goal/GoalInput describe long-term outcomes;
+//! Project/ProjectInput describe deliverables; Task/TaskInput describe actions;
+//! ScheduleSettings describes daily planning preferences; TaskSession and
+//! DashboardStats describe timer/dashboard state; PlannerEntry and
+//! PlannerEntryInput describe a task's horizon membership; CalendarDaySummary,
+//! TaskDayAnalytics and DayAnalytics describe derived calendar results.
+//! Connected files: commands/mod.rs creates and consumes these types; lib.rs
+//! registers those commands; matching TypeScript contracts are in
+//! src/types/domain.ts and cross the bridge through src/lib/api.ts.
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize)]
@@ -138,4 +150,75 @@ pub struct DashboardStats {
     pub completed_tasks_today: i64,
     pub planned_minutes_today: i64,
     pub active_session: Option<TaskSession>,
+}
+
+/// Assignment of a task to a named planning period (week, month, year or long term).
+#[derive(Debug, Clone, Serialize)]
+pub struct PlannerEntry {
+    pub id: String,
+    pub task_id: String,
+    pub task_title: String,
+    pub task_status: String,
+    pub priority: String,
+    pub project_title: Option<String>,
+    pub goal_title: Option<String>,
+    pub horizon: String,
+    pub period_start: String,
+    pub period_end: Option<String>,
+    pub note: Option<String>,
+    pub created_at: String,
+}
+
+/// Input used to add or update a task's membership in a planning period.
+#[derive(Debug, Deserialize)]
+pub struct PlannerEntryInput {
+    pub id: Option<String>,
+    pub task_id: String,
+    pub horizon: String,
+    pub period_start: String,
+    pub period_end: Option<String>,
+    pub note: Option<String>,
+}
+
+/// One compact row in the month grid, calculated from tasks and task sessions.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct CalendarDaySummary {
+    pub day: String,
+    pub scheduled_tasks: i64,
+    pub completed_tasks: i64,
+    pub due_tasks: i64,
+    pub planned_minutes: i64,
+    pub tracked_seconds: i64,
+    pub session_count: i64,
+}
+
+/// Per-task activity summary for a selected calendar day.
+#[derive(Debug, Clone, Serialize)]
+pub struct TaskDayAnalytics {
+    pub task_id: String,
+    pub title: String,
+    pub status: String,
+    pub priority: String,
+    pub project_title: Option<String>,
+    pub scheduled_start: Option<String>,
+    pub scheduled_end: Option<String>,
+    pub planned_minutes: i64,
+    pub due_on_day: bool,
+    pub completed_on_day: bool,
+    pub session_count: i64,
+    pub tracked_seconds: i64,
+}
+
+/// Daily totals plus the tasks contributing to those totals.
+#[derive(Debug, Clone, Serialize)]
+pub struct DayAnalytics {
+    pub day: String,
+    pub scheduled_tasks: i64,
+    pub completed_tasks: i64,
+    pub due_tasks: i64,
+    pub planned_minutes: i64,
+    pub tracked_seconds: i64,
+    pub session_count: i64,
+    pub open_tasks: i64,
+    pub tasks: Vec<TaskDayAnalytics>,
 }
