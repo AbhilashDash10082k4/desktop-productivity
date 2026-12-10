@@ -95,19 +95,29 @@ cd desktop-productivity
 npm install
 ```
 
-### Run in development
+### Run in development (recommended)
+
+Use either PowerShell or CMD:
 
 ```powershell
-npm run tauri dev
+npm run tauri:dev:windows
 ```
+
+The Windows launcher automatically discovers the installed Visual Studio Build Tools, MSVC x64 compiler and Windows SDK. It configures `PATH`, `INCLUDE`, `LIB` and the compiler environment for the Tauri/Rust child processes, then starts the app.
+
+You do **not** need to open Developer PowerShell, run `vcvars64.bat`, or permanently edit the global Windows PATH. The environment is configured for that build process only.
 
 Vite serves the React frontend and Tauri launches the native Windows desktop window.
 
 ### Build a Windows installer
 
+Use:
+
 ```powershell
-npm run tauri build
+npm run tauri:build:windows
 ```
+
+The same command works from CMD.
 
 The configured NSIS installer is generated under:
 
@@ -132,11 +142,17 @@ npm run build
 
 ### Rust checks
 
+The Windows wrapper also configures the native compiler before running Cargo:
+
 ```powershell
-cd src-tauri
-cargo check
-cargo test
-cd ..
+npm run tauri:check:windows
+npm run tauri:test:windows
+```
+
+Formatting does not require the MSVC environment:
+
+```powershell
+cargo fmt --manifest-path src-tauri/Cargo.toml
 ```
 
 ## Local data and privacy
@@ -159,6 +175,8 @@ src/
     format.ts          Date and duration formatting helpers
   types/
     domain.ts          Shared goal, project, task and session types
+scripts/
+  tauri-windows.ps1    Windows MSVC environment setup and Tauri launcher
 src-tauri/
   src/
     commands/mod.rs    Tauri command handlers
