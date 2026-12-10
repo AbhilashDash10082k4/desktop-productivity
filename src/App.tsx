@@ -1,14 +1,36 @@
+/**
+ * Purpose: main React application shell, navigation, entity forms and screen views
+ * for long-term goals, projects, tasks, planning and task sessions.
+ * Function map: titleFor resolves the navigation label; Modal, ProgressBar and
+ * Pill are presentation primitives; GoalForm, ProjectForm and TaskForm submit
+ * entity inputs; TaskCard renders task actions; App loads shared data, handles
+ * CRUD/session mutations, and owns modal/navigation state; DashboardView renders
+ * the overview; StatCard and EmptyState are display helpers; GoalsView, ProjectsView
+ * and TasksView render their respective collections; PlannerView selects daily or
+ * longer planning horizons; PageIntro standardizes screen headers; SessionDock
+ * exposes the running/paused timer across screens. Inside App, refreshData loads
+ * backend state; withFeedback wraps mutations; handleGoalSave/handleProjectSave/
+ * handleTaskSave persist forms; startSession/changeSession/updateTaskStatus manage
+ * execution; createTaskForProject/openNewTask/openNewTaskForPlan set creation context;
+ * closeTaskEditor clears it; deleteEntity handles confirmed removal.
+ * Connected files: src/lib/api.ts maps UI actions to Tauri commands;
+ * src/types/domain.ts defines UI contracts; src/lib/format.ts formats dates/time;
+ * src/features/calendar/CalendarView.tsx and planner/HorizonPlanner.tsx implement
+ * focused screens. Native command code is in src-tauri/src/commands/mod.rs.
+ */
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import {
-  Activity, ArrowUpRight, CalendarClock, Check, CheckCircle2, ChevronDown, CircleDot, History,
+  Activity, ArrowUpRight, CalendarClock, CalendarDays, Check, CheckCircle2, ChevronDown, CircleDot, History,
   Clock3, Flag, FolderKanban, Goal, LayoutDashboard, ListTodo, LoaderCircle, Pause, Play,
   Plus, RefreshCw, Settings2, Sparkles, Target, Trash2, X,
 } from 'lucide-react';
 import { api } from './lib/api';
 import { formatDuration, formatMinutes, prettyDate, todayLocal } from './lib/format';
-import type { DashboardStats, GoalItem, ProjectItem, ScheduleSettings, TaskItem, TaskSession } from './types/domain';
+import type { DashboardStats, GoalItem, PlanHorizon, ProjectItem, ScheduleSettings, TaskItem, TaskSession } from './types/domain';
+import CalendarView from './features/calendar/CalendarView';
+import HorizonPlanner from './features/planner/HorizonPlanner';
 
-type Page = 'overview' | 'goals' | 'projects' | 'tasks' | 'planner';
+type Page = 'overview' | 'goals' | 'projects' | 'tasks' | 'planner' | 'calendar';
 type Notice = { kind: 'success' | 'error'; message: string } | null;
 
 const navigation: { id: Page; label: string; icon: typeof Activity }[] = [
@@ -17,6 +39,7 @@ const navigation: { id: Page; label: string; icon: typeof Activity }[] = [
   { id: 'projects', label: 'Projects', icon: FolderKanban },
   { id: 'tasks', label: 'Tasks', icon: ListTodo },
   { id: 'planner', label: 'Planner', icon: CalendarClock },
+  { id: 'calendar', label: 'Calendar & analytics', icon: CalendarDays },
 ];
 
 const emptyStats: DashboardStats = {
@@ -94,7 +117,7 @@ function ProjectForm({ initial, goals, onSave, onCancel }: { initial: ProjectIte
   </form>;
 }
 
-function TaskForm({ initial, goals, projects, onSave, onCancel }: { initial: TaskItem | null; goals: GoalItem[]; projects: ProjectItem[]; onSave: (value: Parameters<typeof api.saveTask>[0]) => Promise<void>; onCancel: () => void }) {
+function TaskForm({ initial, goals, projects, defaultProjectId, onSave, onCancel }: { initial: TaskItem | null; goals: GoalItem[]; projects: ProjectItem[]; defaultProjectId?: string | null; onSave: (value: Parameters<typeof api.saveTask>[0]) => Promise<void>; onCancel: () => void }) {
   const [title, setTitle] = useState(initial?.title ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
   const [category, setCategory] = useState(initial?.category ?? 'General');
@@ -102,7 +125,7 @@ function TaskForm({ initial, goals, projects, onSave, onCancel }: { initial: Tas
   const [estimated, setEstimated] = useState(initial?.estimated_minutes ?? 60);
   const [planned, setPlanned] = useState(initial ? initial.planned_minutes : 60);
   const [goalId, setGoalId] = useState(initial?.goal_id ?? '');
-  const [projectId, setProjectId] = useState(initial?.project_id ?? '');
+  const [projectId, setProjectId] = useState(initial?.project_id ?? defaultProjectId ?? '');
   const [dueDate, setDueDate] = useState(initial?.due_date ?? '');
   const [criteria, setCriteria] = useState(initial?.completion_criteria ?? '');
   const [scheduledDate, setScheduledDate] = useState(initial?.scheduled_date ?? todayLocal());
@@ -153,6 +176,8 @@ export default function App() {
   const [goalEditor, setGoalEditor] = useState<GoalItem | null | undefined>(undefined);
   const [projectEditor, setProjectEditor] = useState<ProjectItem | null | undefined>(undefined);
   const [taskEditor, setTaskEditor] = useState<TaskItem | null | undefined>(undefined);
+  const [taskDefaultProjectId, setTaskDefaultProjectId] = useState<string | null>(null);
+  const [pendingPlannerAssignment, setPendingPlannerAssignment] = useState<{ horizon: PlanHorizon; period_start: string; period_end: string | null } | null>(null);
 
   const refreshData = useCallback(async () => {
     const [nextGoals, nextProjects, nextTasks, nextSettings, nextStats, nextSession, nextRecentSessions, info] = await Promise.all([
@@ -179,13 +204,29 @@ export default function App() {
 
   const handleGoalSave = async (value: Parameters<typeof api.saveGoal>[0]) => withFeedback(async () => { await api.saveGoal(value); setGoalEditor(undefined); }, 'Goal saved locally.');
   const handleProjectSave = async (value: Parameters<typeof api.saveProject>[0]) => withFeedback(async () => { await api.saveProject(value); setProjectEditor(undefined); }, 'Project saved locally.');
-  const handleTaskSave = async (value: Parameters<typeof api.saveTask>[0]) => withFeedback(async () => { await api.saveTask(value); setTaskEditor(undefined); }, 'Task saved locally.');
+  const handleTaskSave = async (value: Parameters<typeof api.saveTask>[0]) => withFeedback(async () => {
+    const savedTask = await api.saveTask(value);
+    if (pendingPlannerAssignment) {
+      try { await api.savePlannerEntry({ task_id: savedTask.id, horizon: pendingPlannerAssignment.horizon, period_start: pendingPlannerAssignment.period_start, period_end: pendingPlannerAssignment.period_end, note: null }); }
+      catch (error) { setTaskEditor(savedTask); throw error; }
+    }
+    setTaskEditor(undefined); setTaskDefaultProjectId(null); setPendingPlannerAssignment(null);
+  }, pendingPlannerAssignment ? 'Task created and added to this plan.' : 'Task saved locally.');
   const startSession = async (taskId: string) => withFeedback(async () => { await api.startSession(taskId); }, 'Task session started.');
   const changeSession = async (action: 'pause' | 'resume' | 'finish' | 'cancel') => {
     if (!session) return;
     await withFeedback(async () => { await api.sessionAction(session.id, action); }, action === 'finish' ? 'Task session finished.' : action === 'pause' ? 'Session paused.' : action === 'resume' ? 'Session resumed.' : 'Session cancelled.');
   };
   const updateTaskStatus = async (task: TaskItem, status: string) => withFeedback(async () => { await api.setTaskStatus(task.id, status); }, status === 'completed' ? 'Task marked complete.' : 'Task status updated.');
+  const createTaskForProject = (projectId: string) => { setPendingPlannerAssignment(null); setTaskDefaultProjectId(projectId); setTaskEditor(null); };
+  const openNewTask = () => { setTaskDefaultProjectId(null); setPendingPlannerAssignment(null); setTaskEditor(null); };
+  const closeTaskEditor = () => { setTaskEditor(undefined); setTaskDefaultProjectId(null); setPendingPlannerAssignment(null); };
+  const openNewTaskForPlan = (horizon: PlanHorizon, period: { start: string; end: string | null }) => {
+    setTaskDefaultProjectId(null);
+    setPendingPlannerAssignment({ horizon, period_start: period.start, period_end: period.end });
+    setTaskEditor(null);
+  };
+
   const deleteEntity = async (kind: 'goal' | 'project' | 'task', id: string) => {
     const confirmed = window.confirm(`Delete this ${kind}? This cannot be undone.`);
     if (!confirmed) return;
@@ -214,25 +255,26 @@ export default function App() {
         <div className="brand"><div className="brand-mark">F</div><div><strong>FocusOS</strong><span>Personal productivity system</span></div></div>
         <div className="workspace-label">WORKSPACE</div>
         <nav className="navigation">{navigation.map(({ id, label, icon: Icon }) => <button key={id} className={`nav-item ${page === id ? 'active' : ''}`} onClick={() => setPage(id)}><Icon size={17} strokeWidth={1.8} /><span>{label}</span></button>)}</nav>
-        <div className="sidebar-bottom"><div className="sidebar-section"><span className="workspace-label">QUICK CREATE</span><button className="quick-link" onClick={() => setGoalEditor(null)}><Plus size={14} />New long-term goal</button><button className="quick-link" onClick={() => setTaskEditor(null)}><Plus size={14} />New task</button></div><button className="nav-item" onClick={() => setNotice({ kind: 'success', message: `FocusOS ${appVersion} · SQLite local storage` })}><Settings2 size={17} /><span>App information</span></button><div className="local-status"><span className="status-dot" /> Local data only <span className="version-label">v{appVersion}</span></div></div>
+        <div className="sidebar-bottom"><div className="sidebar-section"><span className="workspace-label">QUICK CREATE</span><button className="quick-link" onClick={() => setGoalEditor(null)}><Plus size={14} />New long-term goal</button><button className="quick-link" onClick={openNewTask}><Plus size={14} />New task</button></div><button className="nav-item" onClick={() => setNotice({ kind: 'success', message: `FocusOS ${appVersion} · SQLite local storage` })}><Settings2 size={17} /><span>App information</span></button><div className="local-status"><span className="status-dot" /> Local data only <span className="version-label">v{appVersion}</span></div></div>
       </aside>
 
       <main className="main-panel">
         <header className="topbar"><div><span className="eyebrow">YOUR WORKSPACE</span><h1>{titleFor(page)}</h1></div><div className="topbar-right"><span className="topbar-date">{new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())}</span><button className="icon-button" title="Refresh data" onClick={() => refreshData().catch((error) => setNotice({ kind: 'error', message: String(error) }))}><RefreshCw size={16} /></button></div></header>
         {notice && <div className={`notice ${notice.kind}`}><span>{notice.message}</span><button onClick={() => setNotice(null)} aria-label="Dismiss"><X size={14} /></button></div>}
 
-        {page === 'overview' && <DashboardView stats={stats} goals={goals} tasks={tasks} recentSessions={recentSessions} todayPlannedMinutes={todayPlannedMinutes} session={session} sessionElapsed={sessionElapsed} onNavigate={setPage} onCreateTask={() => setTaskEditor(null)} onStart={startSession} onPause={() => changeSession('pause')} onResume={() => changeSession('resume')} onFinish={() => changeSession('finish')} />}
+        {page === 'overview' && <DashboardView stats={stats} goals={goals} tasks={tasks} recentSessions={recentSessions} todayPlannedMinutes={todayPlannedMinutes} session={session} sessionElapsed={sessionElapsed} onNavigate={setPage} onCreateTask={openNewTask} onStart={startSession} onPause={() => changeSession('pause')} onResume={() => changeSession('resume')} onFinish={() => changeSession('finish')} />}
         {page === 'goals' && <GoalsView goals={goals} onCreate={() => setGoalEditor(null)} onEdit={setGoalEditor} onDelete={(id) => deleteEntity('goal', id)} />}
-        {page === 'projects' && <ProjectsView projects={projects} onCreate={() => setProjectEditor(null)} onEdit={setProjectEditor} onDelete={(id) => deleteEntity('project', id)} />}
-        {page === 'tasks' && <TasksView tasks={tasks} goals={goals} projects={projects} sessionActive={!!session} onCreate={() => setTaskEditor(null)} onEdit={setTaskEditor} onStart={startSession} onComplete={(task) => updateTaskStatus(task, 'completed')} onDelete={(id) => deleteEntity('task', id)} />}
-        {page === 'planner' && <PlannerView settings={settings} tasks={tasks} onSaveSettings={async (value) => withFeedback(async () => { await api.saveScheduleSettings(value); }, 'Planning preferences saved.')} onGenerate={async (day) => withFeedback(async () => { await api.generatePlan(day); }, 'Automatic plan generated.')} onEditTask={setTaskEditor} onCreateTask={() => setTaskEditor(null)} />}
+        {page === 'projects' && <ProjectsView projects={projects} tasks={tasks} onCreate={() => setProjectEditor(null)} onEdit={setProjectEditor} onDelete={(id) => deleteEntity('project', id)} onCreateTask={createTaskForProject} onEditTask={setTaskEditor} />}
+        {page === 'tasks' && <TasksView tasks={tasks} goals={goals} projects={projects} sessionActive={!!session} onCreate={openNewTask} onEdit={setTaskEditor} onStart={startSession} onComplete={(task) => updateTaskStatus(task, 'completed')} onDelete={(id) => deleteEntity('task', id)} />}
+        {page === 'calendar' && <CalendarView tasks={tasks} onOpenTask={(id) => { const task = tasks.find((item) => item.id === id); if (task) setTaskEditor(task); }} />}
+        {page === 'planner' && <PlannerView settings={settings} tasks={tasks} onCreateTaskForPlan={openNewTaskForPlan} onSaveSettings={async (value) => withFeedback(async () => { await api.saveScheduleSettings(value); }, 'Planning preferences saved.')} onGenerate={async (day) => withFeedback(async () => { await api.generatePlan(day); }, 'Automatic plan generated.')} onEditTask={setTaskEditor} onCreateTask={openNewTask} />}
       </main>
 
       {session && <SessionDock session={session} elapsed={sessionElapsed} onPause={() => changeSession('pause')} onResume={() => changeSession('resume')} onFinish={() => changeSession('finish')} />}
 
       {goalEditor !== undefined && <Modal title={goalEditor ? 'Edit long-term goal' : 'Create a long-term goal'} subtitle="Define an outcome you want to move toward." onClose={() => setGoalEditor(undefined)}><GoalForm initial={goalEditor} onSave={handleGoalSave} onCancel={() => setGoalEditor(undefined)} /></Modal>}
       {projectEditor !== undefined && <Modal title={projectEditor ? 'Edit project' : 'Create a project'} subtitle="A project is a deliverable or workstream that supports an outcome." onClose={() => setProjectEditor(undefined)}><ProjectForm initial={projectEditor} goals={goals} onSave={handleProjectSave} onCancel={() => setProjectEditor(undefined)} /></Modal>}
-      {taskEditor !== undefined && <Modal title={taskEditor ? 'Edit task' : 'Create task'} subtitle="Set an estimate, priority and optional place in your plan." onClose={() => setTaskEditor(undefined)}><TaskForm initial={taskEditor} goals={goals} projects={projects} onSave={handleTaskSave} onCancel={() => setTaskEditor(undefined)} /></Modal>}
+      {taskEditor !== undefined && <Modal title={taskEditor ? 'Edit task' : 'Create a task'} subtitle="Set an estimate, priority and optional place in your plan." onClose={closeTaskEditor}><TaskForm initial={taskEditor} goals={goals} projects={projects} defaultProjectId={taskDefaultProjectId} onSave={handleTaskSave} onCancel={closeTaskEditor} /></Modal>}
     </div>
   );
 }
@@ -278,32 +320,49 @@ function GoalsView({ goals, onCreate, onEdit, onDelete }: { goals: GoalItem[]; o
   </div>;
 }
 
-function ProjectsView({ projects, onCreate, onEdit, onDelete }: { projects: ProjectItem[]; onCreate: () => void; onEdit: (project: ProjectItem) => void; onDelete: (id: string) => void }) {
-  return <div className="page-content"><PageIntro eyebrow="WORKSTREAMS" title="Projects turn goals into deliverables." subtitle="Projects can support a long-term goal, or stand alone as work you want to complete." action="New project" onAction={onCreate} />
-    {projects.length ? <div className="project-list">{projects.map((project) => <article className="project-card" key={project.id}><div className="project-symbol"><FolderKanban size={19} /></div><div className="project-content"><div className="project-title-row"><h3>{project.name}</h3><Pill tone={project.status === 'active' ? 'green' : 'muted'}>{project.status}</Pill></div><p>{project.description || 'No project description.'}</p><div className="meta-row"><span>{project.goal_title ? `Goal: ${project.goal_title}` : 'Independent project'}</span><span>{project.completed_tasks}/{project.total_tasks} tasks complete</span><span><CalendarClock size={12} />{prettyDate(project.target_date)}</span></div><ProgressBar value={project.total_tasks ? project.completed_tasks / project.total_tasks * 100 : 0} tone="blue" /></div><div className="card-actions"><button className="icon-button small" onClick={() => onEdit(project)} title="Edit project"><Settings2 size={14} /></button><button className="icon-button small danger" onClick={() => onDelete(project.id)} title="Delete project"><Trash2 size={14} /></button></div></article>)}</div> : <EmptyState title="No projects yet" text="Create a project to group tasks and connect them to a larger goal." action="Create a project" onClick={onCreate} />}
+function ProjectsView({ projects, tasks, onCreate, onEdit, onDelete, onCreateTask, onEditTask }: { projects: ProjectItem[]; tasks: TaskItem[]; onCreate: () => void; onEdit: (project: ProjectItem) => void; onDelete: (id: string) => void; onCreateTask: (projectId: string) => void; onEditTask: (task: TaskItem) => void }) {
+  return <div className="page-content"><PageIntro eyebrow="WORKSTREAMS" title="Projects turn goals into deliverables." subtitle="Add tasks directly to an individual project. Tasks remain shared records and can also support long-term goals and planning horizons." action="New project" onAction={onCreate} />
+    {projects.length ? <div className="project-list">{projects.map((project) => {
+      const projectTasks = tasks.filter((task) => task.project_id === project.id);
+      return <article className="project-card project-card-expanded" key={project.id}>
+        <div className="project-symbol"><FolderKanban size={19} /></div>
+        <div className="project-content">
+          <div className="project-title-row"><h3>{project.name}</h3><Pill tone={project.status === 'active' ? 'green' : 'muted'}>{project.status}</Pill></div>
+          <p>{project.description || 'No project description.'}</p>
+          <div className="meta-row"><span>{project.goal_title ? `Goal: ${project.goal_title}` : 'Independent project'}</span><span>{project.completed_tasks}/{project.total_tasks} tasks complete</span><span><CalendarClock size={12} />{prettyDate(project.target_date)}</span></div>
+          <ProgressBar value={project.total_tasks ? project.completed_tasks / project.total_tasks * 100 : 0} tone="blue" />
+          <div className="project-task-heading"><strong>Project tasks</strong><button className="text-action" onClick={() => onCreateTask(project.id)}><Plus size={13} />Add task to project</button></div>
+          {projectTasks.length ? <div className="project-task-list">{projectTasks.slice(0, 5).map((task) => <button key={task.id} className="project-task-row" onClick={() => onEditTask(task)}><span className={`priority-dot ${task.priority.toLowerCase()}`} /><span>{task.title}</span><Pill tone={task.status === 'completed' ? 'green' : 'muted'}>{task.status.replace('_', ' ')}</Pill></button>)}{projectTasks.length > 5 && <small className="project-task-more">+{projectTasks.length - 5} more tasks · see all in Tasks</small>}</div> : <small className="project-task-more">No tasks assigned to this project yet.</small>}
+        </div>
+        <div className="card-actions"><button className="icon-button small" onClick={() => onEdit(project)} title="Edit project"><Settings2 size={14} /></button><button className="icon-button small danger" onClick={() => onDelete(project.id)} title="Delete project"><Trash2 size={14} /></button></div>
+      </article>;
+    })}</div> : <EmptyState title="No projects yet" text="Create a project to group tasks and connect them to a larger goal." action="Create a project" onClick={onCreate} />}
   </div>;
 }
 
 function TasksView({ tasks, goals, projects, sessionActive, onCreate, onEdit, onStart, onComplete, onDelete }: { tasks: TaskItem[]; goals: GoalItem[]; projects: ProjectItem[]; sessionActive: boolean; onCreate: () => void; onEdit: (task: TaskItem) => void; onStart: (id: string) => void; onComplete: (task: TaskItem) => void; onDelete: (id: string) => void }) {
   const [filter, setFilter] = useState('open');
   const [search, setSearch] = useState('');
-  const visible = tasks.filter((task) => (filter === 'all' || (filter === 'open' ? task.status !== 'completed' : task.status === filter)) && `${task.title} ${task.description ?? ''} ${task.category} ${task.project_title ?? ''}`.toLowerCase().includes(search.toLowerCase()));
+  const [projectFilter, setProjectFilter] = useState('all');
+  const visible = tasks.filter((task) => (filter === 'all' || (filter === 'open' ? task.status !== 'completed' : task.status === filter)) && (projectFilter === 'all' || task.project_id === projectFilter) && `${task.title} ${task.description ?? ''} ${task.category} ${task.project_title ?? ''}`.toLowerCase().includes(search.toLowerCase()));
   return <div className="page-content"><PageIntro eyebrow="DAILY EXECUTION" title="Turn intention into the next action." subtitle="Each task can link to a project or long-term goal, and can be tracked through focused sessions." action="New task" onAction={onCreate} />
-    <div className="task-toolbar"><input className="search-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search tasks…" /><div className="segmented">{[['open','Open'],['completed','Completed'],['all','All']].map(([key,label]) => <button key={key} className={filter === key ? 'selected' : ''} onClick={() => setFilter(key)}>{label}</button>)}</div></div>
+    <div className="task-toolbar"><input className="search-input" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search tasks…" /><select className="project-filter" aria-label="Filter by project" value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}><option value="all">All projects</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select><div className="segmented">{[['open','Open'],['completed','Completed'],['all','All']].map(([key,label]) => <button key={key} className={filter === key ? 'selected' : ''} onClick={() => setFilter(key)}>{label}</button>)}</div></div>
     {visible.length ? <div className="task-list">{visible.map((task) => <TaskCard key={task.id} task={task} onEdit={() => onEdit(task)} onStart={() => onStart(task.id)} onComplete={() => onComplete(task)} onDelete={() => onDelete(task.id)} sessionActive={sessionActive} />)}</div> : <EmptyState title="No matching tasks" text="Try a different filter or create a new task." action="Create a task" onClick={onCreate} />}
     <div className="small-context-note"><Goal size={14} /> {goals.length} goals · <FolderKanban size={14} /> {projects.length} projects available to link</div>
   </div>;
 }
 
-function PlannerView({ settings, tasks, onSaveSettings, onGenerate, onEditTask, onCreateTask }: { settings: ScheduleSettings; tasks: TaskItem[]; onSaveSettings: (settings: ScheduleSettings) => Promise<void>; onGenerate: (day: string) => Promise<void>; onEditTask: (task: TaskItem) => void; onCreateTask: () => void }) {
+function PlannerView({ settings, tasks, onCreateTaskForPlan, onSaveSettings, onGenerate, onEditTask, onCreateTask }: { settings: ScheduleSettings; tasks: TaskItem[]; onCreateTaskForPlan: (horizon: PlanHorizon, period: { start: string; end: string | null }) => void; onSaveSettings: (settings: ScheduleSettings) => Promise<void>; onGenerate: (day: string) => Promise<void>; onEditTask: (task: TaskItem) => void; onCreateTask: () => void }) {
   const [draft, setDraft] = useState(settings);
   const [day, setDay] = useState(todayLocal());
+  const [horizon, setHorizon] = useState<'day' | PlanHorizon>('day');
   useEffect(() => setDraft(settings), [settings]);
   const scheduled = tasks.filter((task) => task.scheduled_date === day).sort((a,b) => (a.scheduled_start ?? '').localeCompare(b.scheduled_start ?? ''));
   const planned = scheduled.reduce((sum, task) => sum + task.planned_minutes, 0);
   const handleSubmit = async (event: FormEvent) => { event.preventDefault(); await onSaveSettings(draft); };
-  return <div className="page-content"><PageIntro eyebrow="DAILY PLANNING" title="Choose how your time gets allocated." subtitle="Manual planning gives you full control. Automatic planning uses a predictable priority and deadline-based algorithm." action="Add task" onAction={onCreateTask} />
-    <div className="planner-layout"><section className="panel planner-settings"><div className="panel-heading"><div><span className="eyebrow">PLANNING PREFERENCES</span><h2>Scheduling mode</h2></div><Settings2 size={17} className="muted-icon" /></div>
+  return <div className="page-content"><PageIntro eyebrow="PLANNING HORIZONS" title="Plan from today to long-term outcomes." subtitle="Daily time blocks handle execution; weekly, monthly, yearly and long-term lists organize the work across larger horizons." action="Add task" onAction={onCreateTask} />
+    <div className="horizon-tabs">{([{id:'day',label:'Daily'},{id:'week',label:'Weekly'},{id:'month',label:'Monthly'},{id:'year',label:'Yearly'},{id:'long_term',label:'Long-term'}] as const).map((item) => <button key={item.id} className={horizon === item.id ? 'selected' : ''} onClick={() => setHorizon(item.id)}>{item.label}</button>)}</div>
+    {horizon !== 'day' ? <HorizonPlanner horizon={horizon} tasks={tasks} onEditTask={onEditTask} onCreateTask={onCreateTaskForPlan} /> : <><div className="planner-layout"><section className="panel planner-settings"><div className="panel-heading"><div><span className="eyebrow">PLANNING PREFERENCES</span><h2>Scheduling mode</h2></div><Settings2 size={17} className="muted-icon" /></div>
       <div className="mode-cards"><button className={`mode-card ${draft.mode === 'manual' ? 'chosen' : ''}`} onClick={() => setDraft({ ...draft, mode: 'manual' })}><div className="mode-icon"><Clock3 size={18} /></div><strong>Manual</strong><span>You set the duration and optional time block for each task.</span>{draft.mode === 'manual' && <CheckCircle2 size={16} className="mode-check" />}</button><button className={`mode-card ${draft.mode === 'automatic' ? 'chosen' : ''}`} onClick={() => setDraft({ ...draft, mode: 'automatic' })}><div className="mode-icon"><Sparkles size={18} /></div><strong>Automatic</strong><span>Allocate tasks by priority, due date and available time.</span>{draft.mode === 'automatic' && <CheckCircle2 size={16} className="mode-check" />}</button></div>
       <form className="form-stack settings-form" onSubmit={handleSubmit}><div className="form-row"><label>Day starts<input type="time" value={draft.day_start} onChange={(event) => setDraft({ ...draft, day_start: event.target.value })} /></label><label>Day ends<input type="time" value={draft.day_end} onChange={(event) => setDraft({ ...draft, day_end: event.target.value })} /></label></div><div className="form-row"><label>Daily planned target (minutes)<input type="number" min="30" max="1440" value={draft.daily_target_minutes} onChange={(event) => setDraft({ ...draft, daily_target_minutes: Number(event.target.value) })} /></label><label>Break between tasks (minutes)<input type="number" min="0" max="60" value={draft.break_minutes} onChange={(event) => setDraft({ ...draft, break_minutes: Number(event.target.value) })} /></label></div><button className="button primary" type="submit"><Check size={14} />Save preferences</button></form>
     </section>
@@ -311,6 +370,7 @@ function PlannerView({ settings, tasks, onSaveSettings, onGenerate, onEditTask, 
       {scheduled.length ? <div className="schedule-list">{scheduled.map((task) => <button className="schedule-row" key={task.id} onClick={() => onEditTask(task)}><div className="schedule-time">{task.scheduled_start || 'Flexible'}<small>{task.scheduled_end || formatMinutes(task.planned_minutes)}</small></div><div className="schedule-task"><strong>{task.title}</strong><span>{task.category} · {task.priority}</span></div>{task.is_locked && <Pill tone="blue">Locked</Pill>}<ChevronDown size={14} /></button>)}</div> : <EmptyState title="Nothing scheduled for this day" text="Add a task with a manual time block or generate a plan from your open tasks." action="Create a task" onClick={onCreateTask} />}
     </section></div>
     <div className="planner-footnote"><Flag size={14} /> Automatic scheduling is deterministic: P0 → P1 → P2 → P3, then earliest due date, then creation order. Locked blocks are reserved first. It does not use an LLM.</div>
+    </>}
   </div>;
 }
 
