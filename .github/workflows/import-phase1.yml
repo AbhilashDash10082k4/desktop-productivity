@@ -39,9 +39,9 @@ jobs:
           git bundle verify /tmp/phase1.bundle
           git fetch /tmp/phase1.bundle refs/heads/main:refs/remotes/local/phase1
 
-          B03="$(git log refs/remotes/local/phase1 --format='%H%x09%s' | awk -F '\t' '$2 == "feat: add multi-horizon planning and indexed calendar analytics" {print $1; exit}')"
-          E310="$(git log refs/remotes/local/phase1 --format='%H%x09%s' | awk -F '\t' '$2 == "feat: add project task flows and calendar planner screens" {print $1; exit}')"
-          DOCS="$(git log refs/remotes/local/phase1 --format='%H%x09%s' | awk -F '\t' '$2 == "docs: document calendar planning and source file responsibilities" {print $1; exit}')"
+          B03="$(git log refs/remotes/local/phase1 --format='%H%x09%s' | awk -F '\t' '$2 == "feat: add multi-horizon planning and indexed calendar analytics" {if (!found) {print $1; found=1}}')"
+          E310="$(git log refs/remotes/local/phase1 --format='%H%x09%s' | awk -F '\t' '$2 == "feat: add project task flows and calendar planner screens" {if (!found) {print $1; found=1}}')"
+          DOCS="$(git log refs/remotes/local/phase1 --format='%H%x09%s' | awk -F '\t' '$2 == "docs: document calendar planning and source file responsibilities" {if (!found) {print $1; found=1}}')"
 
           test -n "${B03}"
           test -n "${E310}"
@@ -58,7 +58,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          DOCS="$(git log refs/remotes/local/phase1 --format='%H%x09%s' | awk -F '\t' '$2 == "docs: document calendar planning and source file responsibilities" {print $1; exit}')"
+          DOCS="$(git log refs/remotes/local/phase1 --format='%H%x09%s' | awk -F '\t' '$2 == "docs: document calendar planning and source file responsibilities" {if (!found) {print $1; found=1}}')"
           test -n "${DOCS}"
 
           python3 - <<'PY'
