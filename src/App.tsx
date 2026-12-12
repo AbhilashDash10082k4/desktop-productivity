@@ -628,9 +628,14 @@ function PlannerView({ settings, tasks, projects, onCreateTaskForPlan, onSaveSet
   const [day, setDay] = useState(todayLocal());
   const [horizon, setHorizon] = useState<'day' | PlanHorizon>('day');
   useEffect(() => setDraft(settings), [settings]);
+  // Match the mobile carry-forward contract: when viewing today or a future day,
+  // include every unfinished task scheduled before that day. Historical day views
+  // must not show carry-forward items. Keep the original scheduled_date intact.
   const carriedForward = tasks
-    .filter((task) => !!task.scheduled_date && task.scheduled_date < day && task.status !== 'completed')
-    .sort((a, b) => (a.due_date ?? a.scheduled_date ?? '').localeCompare(b.due_date ?? b.scheduled_date ?? '') || a.created_at.localeCompare(b.created_at));
+    .filter((task) => day >= todayLocal() && !!task.scheduled_date && task.scheduled_date < day && task.status !== 'completed')
+    .sort((a, b) => (a.scheduled_date ?? '').localeCompare(b.scheduled_date ?? '') ||
+      (a.scheduled_start ?? '').localeCompare(b.scheduled_start ?? '') ||
+      a.created_at.localeCompare(b.created_at));
   const scheduled = tasks.filter((task) => task.scheduled_date === day).sort((a,b) => (a.scheduled_start ?? '').localeCompare(b.scheduled_start ?? ''));
   const planned = [...carriedForward, ...scheduled].reduce((sum, task) => sum + task.planned_minutes, 0);
   const handleSubmit = async (event: FormEvent) => { event.preventDefault(); await onSaveSettings(draft); };
