@@ -92,3 +92,16 @@
 .goal-detail-task-list{margin-top:12px}
 @media(max-width:900px){.goal-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.goal-status-breakdown{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:720px){.goal-detail-topbar{align-items:flex-start}.goal-detail-topbar .card-actions{flex-wrap:wrap;justify-content:flex-end}.goal-overview-top{gap:10px}.goal-overview-meta{gap:8px;flex-direction:column;align-items:flex-start}.goal-effort-row{gap:10px;flex-direction:column;align-items:flex-start}.goal-project-list{grid-template-columns:1fr}.goal-task-toolbar{align-items:stretch}.goal-task-toolbar .search-input,.goal-task-toolbar .project-filter{width:100%;max-width:none}.goal-task-toolbar .segmented{align-self:flex-start}.goal-status-breakdown{gap:6px}.goal-status-breakdown>div{padding:8px}}
+
+/* Date-driven work shown alongside manually assigned planner entries. */
+.due-date-visibility{margin-top:18px}
+.due-date-visibility .panel-heading{margin-bottom:14px}
+.due-date-group{display:grid;gap:8px;margin-top:12px}
+.due-date-group>strong{font-size:12px;color:var(--text-muted);font-weight:600}
+.due-date-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:11px 13px;border:1px solid var(--border);border-radius:10px;background:var(--surface-raised);color:var(--text);text-align:left}
+.due-date-row>div{display:grid;gap:4px;min-width:0}
+.due-date-row>div>strong{overflow:hidden;text-overflow:ellipsis}
+.due-date-row>div>span{font-size:11px;color:var(--text-muted)}
+.due-date-task{cursor:pointer;font:inherit}
+.due-date-task:hover{border-color:var(--accent)}
+.due-date-visibility>.inline-hint{margin:12px 0 0}
