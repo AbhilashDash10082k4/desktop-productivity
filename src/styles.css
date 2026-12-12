@@ -105,3 +105,8 @@
 .due-date-task{cursor:pointer;font:inherit}
 .due-date-task:hover{border-color:var(--accent)}
 .due-date-visibility>.inline-hint{margin:12px 0 0}
+
+.carried-forward-list{margin-bottom:14px;padding:12px;border:1px solid rgba(244,63,94,.24);border-radius:12px;background:rgba(244,63,94,.035)}
+.carried-forward-list>.eyebrow{display:block;margin:0 0 8px;color:#fb7185}
+.carried-forward-row{border-color:rgba(244,63,94,.16)}
+.carried-forward-row .schedule-task span{color:#fb7185}
