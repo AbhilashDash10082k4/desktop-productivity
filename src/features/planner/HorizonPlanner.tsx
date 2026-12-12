@@ -12,9 +12,10 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { CalendarRange, ChevronLeft, ChevronRight, Flag, Plus, Trash2 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { formatMinutes, prettyDate } from '../../lib/format';
-import type { PlanHorizon, PlannerEntry, TaskItem } from '../../types/domain';
+import type { PlanHorizon, PlannerEntry, ProjectItem, TaskItem } from '../../types/domain';
+import DueDateVisibility from './DueDateVisibility';
 
-type Props = { horizon: PlanHorizon; tasks: TaskItem[]; onEditTask: (task: TaskItem) => void; onCreateTask: (horizon: PlanHorizon, period: Period) => void };
+type Props = { horizon: PlanHorizon; tasks: TaskItem[]; projects: ProjectItem[]; onEditTask: (task: TaskItem) => void; onCreateTask: (horizon: PlanHorizon, period: Period) => void };
 type Period = { start: string; end: string | null; label: string };
 
 /** Produces a Monday-start week, month, year or stable long-term period. */
@@ -38,7 +39,7 @@ function getPeriod(horizon: PlanHorizon, anchor: Date): Period {
 }
 
 /** Task membership editor for one planner horizon and period. */
-export default function HorizonPlanner({ horizon, tasks, onEditTask, onCreateTask }: Props) {
+export default function HorizonPlanner({ horizon, tasks, projects, onEditTask, onCreateTask }: Props) {
   const [anchor, setAnchor] = useState(() => new Date());
   const [entries, setEntries] = useState<PlannerEntry[]>([]);
   const [taskId, setTaskId] = useState('');
@@ -111,6 +112,7 @@ export default function HorizonPlanner({ horizon, tasks, onEditTask, onCreateTas
         <button className="icon-button small danger" aria-label={`Remove ${entry.task_title} from this plan`} onClick={() => void removeEntry(entry)}><Trash2 size={14} /></button>
       </article>;
     })}</div> : <div className="calendar-empty-day"><CalendarRange size={20} /><strong>No tasks assigned to this period.</strong><span>Choose a task above. It remains a single task record and can be linked to multiple plans.</span></div>}
+    <DueDateVisibility tasks={tasks} projects={projects} periodStart={period.start} periodEnd={period.end} excludeTaskIds={entries.map((entry) => entry.task_id)} onEditTask={onEditTask} />
     <div className="planner-footnote"><Flag size={14} /> Planning assignments organize work; they do not duplicate tasks or task sessions.</div>
   </div>;
 }
