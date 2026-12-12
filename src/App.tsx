@@ -168,6 +168,7 @@ function TaskCard({ task, onEdit, onStart, onComplete, onDelete, sessionActive }
 
 export default function App() {
   const [page, setPage] = useState<Page>('overview');
+  const [dashboardProjectId, setDashboardProjectId] = useState<string | null>(null);
   const [goals, setGoals] = useState<GoalItem[]>([]);
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
@@ -271,8 +272,8 @@ export default function App() {
         {notice && <div className={`notice ${notice.kind}`}><span>{notice.message}</span><button onClick={() => setNotice(null)} aria-label="Dismiss"><X size={14} /></button></div>}
 
         {page === 'overview' && <DashboardView stats={stats} goals={goals} tasks={tasks} recentSessions={recentSessions} todayPlannedMinutes={todayPlannedMinutes} session={session} sessionElapsed={sessionElapsed} onNavigate={setPage} onCreateTask={openNewTask} onStart={startSession} onPause={() => changeSession('pause')} onResume={() => changeSession('resume')} onFinish={() => changeSession('finish')} />}
-        {page === 'goals' && <GoalsView goals={goals} projects={projects} tasks={tasks} sessionActive={!!session} onCreate={() => setGoalEditor(null)} onEdit={setGoalEditor} onDelete={(id) => deleteEntity('goal', id)} onCreateTask={createTaskForGoal} onEditTask={setTaskEditor} onStart={startSession} onComplete={(task) => updateTaskStatus(task, 'completed')} onDeleteTask={(id) => deleteEntity('task', id)} />}
-        {page === 'projects' && <ProjectsView projects={projects} tasks={tasks} sessionActive={!!session} onCreate={() => setProjectEditor(null)} onEdit={setProjectEditor} onDelete={(id) => deleteEntity('project', id)} onCreateTask={createTaskForProject} onEditTask={setTaskEditor} onStart={startSession} onComplete={(task) => updateTaskStatus(task, 'completed')} />}
+        {page === 'goals' && <GoalsView goals={goals} projects={projects} tasks={tasks} sessionActive={!!session} onOpenProject={(id) => { setDashboardProjectId(id); setPage('projects'); }} onCreate={() => setGoalEditor(null)} onEdit={setGoalEditor} onDelete={(id) => deleteEntity('goal', id)} onCreateTask={createTaskForGoal} onEditTask={setTaskEditor} onStart={startSession} onComplete={(task) => updateTaskStatus(task, 'completed')} onDeleteTask={(id) => deleteEntity('task', id)} />}
+        {page === 'projects' && <ProjectsView projects={projects} tasks={tasks} sessionActive={!!session} initialProjectId={dashboardProjectId} onCreate={() => setProjectEditor(null)} onEdit={setProjectEditor} onDelete={(id) => deleteEntity('project', id)} onCreateTask={createTaskForProject} onEditTask={setTaskEditor} onStart={startSession} onComplete={(task) => updateTaskStatus(task, 'completed')} />}
         {page === 'tasks' && <TasksView tasks={tasks} goals={goals} projects={projects} sessionActive={!!session} onCreate={openNewTask} onEdit={setTaskEditor} onStart={startSession} onComplete={(task) => updateTaskStatus(task, 'completed')} onDelete={(id) => deleteEntity('task', id)} />}
         {page === 'calendar' && <CalendarView tasks={tasks} projects={projects} onOpenTask={(id) => { const task = tasks.find((item) => item.id === id); if (task) setTaskEditor(task); }} />}
         {page === 'planner' && <PlannerView settings={settings} tasks={tasks} projects={projects} onCreateTaskForPlan={openNewTaskForPlan} onSaveSettings={async (value) => withFeedback(async () => { await api.saveScheduleSettings(value); }, 'Planning preferences saved.')} onGenerate={async (day) => withFeedback(async () => { await api.generatePlan(day); }, 'Automatic plan generated.')} onEditTask={setTaskEditor} onCreateTask={openNewTask} />}
@@ -319,8 +320,8 @@ function EmptyState({ title, text, action, onClick }: { title: string; text: str
   return <div className="empty-state"><div className="empty-symbol"><CircleDot size={20} /></div><strong>{title}</strong><p>{text}</p><button className="button secondary" onClick={onClick}><Plus size={14} />{action}</button></div>;
 }
 
-function GoalsView({ goals, projects, tasks, sessionActive, onCreate, onEdit, onDelete, onCreateTask, onEditTask, onStart, onComplete, onDeleteTask }: {
-  goals: GoalItem[]; projects: ProjectItem[]; tasks: TaskItem[]; sessionActive: boolean;
+function GoalsView({ goals, projects, tasks, sessionActive, onOpenProject, onCreate, onEdit, onDelete, onCreateTask, onEditTask, onStart, onComplete, onDeleteTask }: {
+  goals: GoalItem[]; projects: ProjectItem[]; tasks: TaskItem[]; sessionActive: boolean; onOpenProject: (id: string) => void;
   onCreate: () => void; onEdit: (goal: GoalItem) => void; onDelete: (id: string) => void;
   onCreateTask: (goalId: string) => void; onEditTask: (task: TaskItem) => void;
   onStart: (id: string) => void; onComplete: (task: TaskItem) => void; onDeleteTask: (id: string) => void;
@@ -427,7 +428,7 @@ function GoalsView({ goals, projects, tasks, sessionActive, onCreate, onEdit, on
           const projectTotal = projectTasks.length;
           const projectCompleted = projectTasks.filter((task) => task.status === 'completed').length;
           const projectProgress = projectTotal ? Math.round((projectCompleted / projectTotal) * 100) : 0;
-          return <article className="goal-project-card" key={project.id}>
+          return <button type="button" className="goal-project-card goal-project-card-link" key={project.id} onClick={() => onOpenProject(project.id)}>
             <div className="goal-project-card-top"><div><h4>{project.name}</h4><p>{project.description || 'No project description.'}</p></div><Pill tone={project.status === 'active' ? 'green' : project.status === 'completed' ? 'blue' : 'muted'}>{project.status}</Pill></div>
             <div className="goal-project-meta"><span>{projectCompleted}/{projectTotal} linked tasks complete</span><span><CalendarClock size={12} />{prettyDate(project.target_date)}</span></div>
             <div className="project-progress-labels"><span>{projectProgress}% complete</span><strong>{projectTotal - projectCompleted} remaining</strong></div>
@@ -480,8 +481,8 @@ function GoalsView({ goals, projects, tasks, sessionActive, onCreate, onEdit, on
   </div>;
 }
 
-function ProjectsView({ projects, tasks, sessionActive, onCreate, onEdit, onDelete, onCreateTask, onEditTask, onStart, onComplete }: { projects: ProjectItem[]; tasks: TaskItem[]; sessionActive: boolean; onCreate: () => void; onEdit: (project: ProjectItem) => void; onDelete: (id: string) => void; onCreateTask: (projectId: string) => void; onEditTask: (task: TaskItem) => void; onStart: (id: string) => void; onComplete: (task: TaskItem) => void }) {
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+function ProjectsView({ projects, tasks, sessionActive, initialProjectId, onCreate, onEdit, onDelete, onCreateTask, onEditTask, onStart, onComplete }: { projects: ProjectItem[]; tasks: TaskItem[]; sessionActive: boolean; initialProjectId?: string | null; onCreate: () => void; onEdit: (project: ProjectItem) => void; onDelete: (id: string) => void; onCreateTask: (projectId: string) => void; onEditTask: (task: TaskItem) => void; onStart: (id: string) => void; onComplete: (task: TaskItem) => void }) {
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(initialProjectId ?? null);
   const [taskFilter, setTaskFilter] = useState('open');
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
