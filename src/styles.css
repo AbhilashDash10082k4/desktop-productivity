@@ -110,3 +110,7 @@
 .carried-forward-list>.eyebrow{display:block;margin:0 0 8px;color:#fb7185}
 .carried-forward-row{border-color:rgba(244,63,94,.16)}
 .carried-forward-row .schedule-task span{color:#fb7185}
+
+.goal-project-card-link{width:100%;text-align:left;color:inherit;font:inherit;cursor:pointer;transition:border-color .16s ease,transform .16s ease}
+.goal-project-card-link:hover{border-color:var(--accent);transform:translateY(-1px)}
+.goal-project-card-link:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
