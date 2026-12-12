@@ -433,7 +433,7 @@ function GoalsView({ goals, projects, tasks, sessionActive, onOpenProject, onCre
             <div className="goal-project-meta"><span>{projectCompleted}/{projectTotal} linked tasks complete</span><span><CalendarClock size={12} />{prettyDate(project.target_date)}</span></div>
             <div className="project-progress-labels"><span>{projectProgress}% complete</span><strong>{projectTotal - projectCompleted} remaining</strong></div>
             <ProgressBar value={projectProgress} tone={projectProgress === 100 ? 'green' : 'blue'} />
-          </article>;
+          </button>;
         })}</div> : <div className="goal-project-empty">No projects are linked to this goal yet. Tasks can still be assigned directly to the goal.</div>}
       </section>
 
