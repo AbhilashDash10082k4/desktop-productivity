@@ -12,9 +12,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3, Flag, ListChecks, Timer } from 'lucide-react';
 import { api } from '../../lib/api';
 import { formatDuration, formatMinutes, prettyDate, todayLocal } from '../../lib/format';
-import type { CalendarDaySummary, DayAnalytics, TaskItem } from '../../types/domain';
+import type { CalendarDaySummary, DayAnalytics, ProjectItem, TaskItem } from '../../types/domain';
 
-type CalendarViewProps = { tasks: TaskItem[]; onOpenTask: (taskId: string) => void };
+type CalendarViewProps = { tasks: TaskItem[]; projects: ProjectItem[]; onOpenTask: (taskId: string) => void };
 
 /** Returns a YYYY-MM-DD string using local calendar fields (not UTC). */
 function toDateKey(date: Date): string {
@@ -27,7 +27,7 @@ function shiftMonth(date: Date, amount: number): Date {
 }
 
 /** Calendar screen: fetches one compact month aggregate and one selected-day detail. */
-export default function CalendarView({ tasks, onOpenTask }: CalendarViewProps) {
+export default function CalendarView({ tasks, projects, onOpenTask }: CalendarViewProps) {
   const [month, setMonth] = useState(() => {
     const current = new Date();
     return new Date(current.getFullYear(), current.getMonth(), 1);
@@ -70,6 +70,7 @@ export default function CalendarView({ tasks, onOpenTask }: CalendarViewProps) {
   useEffect(() => { void loadMonth(); void loadDay(); }, [tasks, loadMonth, loadDay]);
 
   const summaryByDay = useMemo(() => new Map(summaries.map((item) => [item.day, item])), [summaries]);
+  const selectedProjects = useMemo(() => projects.filter((project) => project.target_date === selectedDay), [projects, selectedDay]);
   const firstWeekday = (month.getDay() + 6) % 7;
   const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const monthCells: (number | null)[] = [...Array.from({ length: firstWeekday }, () => null), ...Array.from({ length: daysInMonth }, (_, index) => index + 1)];
@@ -132,6 +133,14 @@ export default function CalendarView({ tasks, onOpenTask }: CalendarViewProps) {
             <div className="calendar-stat"><span><Timer size={13} />Recorded time</span><strong>{formatDuration(detail.tracked_seconds)}</strong><small>{detail.session_count} sessions</small></div>
             <div className="calendar-stat"><span><Clock3 size={13} />Deadlines</span><strong>{detail.due_tasks}</strong><small>Tasks due this day</small></div>
           </div>
+          {selectedProjects.length > 0 && <section className="day-project-list">
+            <div className="day-task-heading"><h3>Projects targeting this day</h3><span>{selectedProjects.length} projects</span></div>
+            {selectedProjects.map((project) => <article className="day-task-row day-project-row" key={project.id}>
+              <span className="priority-dot p1" />
+              <span className="day-task-copy"><strong>{project.name}</strong><small>{project.status} · project target date</small></span>
+              <span className="day-task-time">{project.target_date}</span>
+            </article>)}
+          </section>}
           <div className="day-task-heading"><h3>Tasks and sessions</h3><span>{detail.tasks.length} records</span></div>
           {detail.tasks.length ? <div className="day-task-list">{detail.tasks.map((task) => <button className="day-task-row" key={task.task_id} onClick={() => onOpenTask(task.task_id)}>
             <span className={`priority-dot ${task.priority.toLowerCase()}`} />
