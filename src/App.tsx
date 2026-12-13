@@ -309,6 +309,7 @@ export default function App() {
         {page === 'projects' && <ProjectsView projects={projects} tasks={tasks} sessionActive={!!session} onCreate={() => setProjectEditor(null)} onEdit={setProjectEditor} onDelete={(id) => deleteEntity('project', id)} onCreateTask={createTaskForProject} onEditTask={setTaskEditor} onStart={startSession} onComplete={(task) => updateTaskStatus(task, 'completed')} />}
         {page === 'tasks' && <TasksView tasks={tasks} goals={goals} projects={projects} sessionActive={!!session} onCreate={openNewTask} onEdit={setTaskEditor} onStart={startSession} onComplete={(task) => updateTaskStatus(task, 'completed')} onDelete={(id) => deleteEntity('task', id)} />}
         {page === 'calendar' && <CalendarView tasks={tasks} onOpenTask={(id) => { const task = tasks.find((item) => item.id === id); if (task) setTaskEditor(task); }} />}
+        {page === 'app-blocking' && <AppBlockingView tasks={tasks} />}
         {page === 'planner' && <PlannerView settings={settings} tasks={tasks} onCreateTaskForPlan={openNewTaskForPlan} onSaveSettings={async (value) => withFeedback(async () => { await api.saveScheduleSettings(value); }, 'Planning preferences saved.')} onGenerate={async (day) => withFeedback(async () => { await api.generatePlan(day); }, 'Automatic plan generated.')} onEditTask={setTaskEditor} onCreateTask={openNewTask} />}
       </main>
 
