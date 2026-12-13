@@ -25,7 +25,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNo
 import {
   Activity, ArrowLeft, ArrowUpRight, CalendarClock, CalendarDays, Check, CheckCircle2, ChevronDown, CircleDot, History,
   Clock3, Flag, FolderKanban, Goal, LayoutDashboard, ListTodo, LoaderCircle, Pause, Play,
-  Plus, RefreshCw, Settings2, Sparkles, Target, Trash2, X,
+  Plus, RefreshCw, Settings2, ShieldCheck, Sparkles, Target, Trash2, X,
 } from 'lucide-react';
 import { api } from './lib/api';
 import { formatDuration, formatMinutes, prettyDate, todayLocal } from './lib/format';
@@ -33,7 +33,7 @@ import type { DashboardStats, GoalItem, PlanHorizon, ProjectItem, ScheduleSettin
 import CalendarView from './features/calendar/CalendarView';
 import HorizonPlanner from './features/planner/HorizonPlanner';
 
-type Page = 'overview' | 'goals' | 'projects' | 'tasks' | 'planner' | 'calendar';
+type Page = 'overview' | 'goals' | 'projects' | 'tasks' | 'planner' | 'calendar' | 'app-blocking';
 type Notice = { kind: 'success' | 'error'; message: string } | null;
 
 const navigation: { id: Page; label: string; icon: typeof Activity }[] = [
@@ -43,6 +43,7 @@ const navigation: { id: Page; label: string; icon: typeof Activity }[] = [
   { id: 'tasks', label: 'Tasks', icon: ListTodo },
   { id: 'planner', label: 'Planner', icon: CalendarClock },
   { id: 'calendar', label: 'Calendar & analytics', icon: CalendarDays },
+  { id: 'app-blocking', label: 'App blocking', icon: ShieldCheck },
 ];
 
 const emptyStats: DashboardStats = {
@@ -163,6 +164,42 @@ function TaskCard({ task, onEdit, onStart, onComplete, onDelete, sessionActive }
     <div className="task-side"><strong>{formatMinutes(task.planned_minutes || task.estimated_minutes)}</strong><small>{task.planned_minutes ? 'planned' : 'estimated'}</small><div className="task-actions"><button className="icon-button small" title="Edit task" onClick={onEdit}><Settings2 size={14} /></button>{task.status !== 'completed' && <button className="icon-button small" title="Mark complete" onClick={onComplete}><CheckCircle2 size={14} /></button>}{task.status !== 'completed' && <button className="icon-button small start" title="Start session" disabled={sessionActive} onClick={onStart}><Play size={13} /></button>}<button className="icon-button small danger" title="Delete task" onClick={onDelete}><Trash2 size={13} /></button></div></div>
     <Pill tone={statusTone}>{statusLabel}</Pill>
   </article>;
+}
+
+function AppBlockingView({ tasks }: { tasks: TaskItem[] }) {
+  const [apps, setApps] = useState<string[]>(() => {
+    try { const saved = window.localStorage.getItem('focusos.app-blocking.apps'); return saved ? JSON.parse(saved) as string[] : []; }
+    catch { return []; }
+  });
+  const [draft, setDraft] = useState('');
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const today = todayLocal();
+  const todaysTasks = tasks.filter((task) => task.scheduled_date === today);
+  const started = todaysTasks.some((task) => task.scheduled_start && task.scheduled_start <= new Date().toTimeString().slice(0,5));
+  const allComplete = todaysTasks.length > 0 && todaysTasks.every((task) => task.status === 'completed');
+  const status = apps.length === 0 ? 'not_configured' : allComplete ? 'released' : started ? 'active' : 'armed';
+  const save = (next: string[]) => {
+    const normalized = [...new Set(next.map((value) => value.trim()).filter(Boolean))].sort((a,b) => a.localeCompare(b));
+    setApps(normalized);
+    window.localStorage.setItem('focusos.app-blocking.apps', JSON.stringify(normalized));
+    setSavedAt(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+  };
+  return <div className="page-content">
+    <section className="panel">
+      <div className="panel-heading"><div><span className="eyebrow">FOCUS CONFIGURATION</span><h2>Apps to avoid during scheduled work</h2></div><ShieldCheck size={19} className="muted-icon" /></div>
+      <p className="muted-copy">Choose apps that should be treated as distractions while today's scheduled tasks are in progress. This desktop screen stores your selection and displays policy status only; it does not monitor processes or block application launches.</p>
+      <div className="form-row"><label>Application name or bundle identifier<input value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter' && draft.trim()) { event.preventDefault(); save([...apps, draft]); setDraft(''); } }} placeholder="e.g. Instagram, com.example.app" /></label><button className="button primary" disabled={!draft.trim()} onClick={() => { save([...apps, draft]); setDraft(''); }}><Plus size={14} />Add app</button></div>
+      <div className="chip-list">{apps.map((app) => <span className="filter-chip" key={app}>{app}<button className="icon-button tiny" aria-label={'Remove '+app} onClick={() => save(apps.filter((item) => item !== app))}><X size={12}/></button></span>)}</div>
+      {!apps.length && <div className="empty-state"><ShieldCheck size={22}/><strong>No apps selected</strong><p>Add the applications you want to classify as distractions.</p></div>}
+      <div className="modal-actions"><span className="muted-copy">{savedAt ? 'Saved locally at '+savedAt : 'Changes save automatically on this device.'}</span><button className="button secondary" onClick={() => save([])} disabled={!apps.length}>Clear selection</button></div>
+    </section>
+    <section className="panel">
+      <div className="panel-heading"><div><span className="eyebrow">TODAY · {today}</span><h2>Blocking policy status</h2></div><Pill tone={status === 'active' ? 'red' : status === 'released' ? 'green' : status === 'armed' ? 'amber' : 'muted'}>{status.replace('_',' ')}</Pill></div>
+      <div className="stat-grid"><StatCard label="SELECTED APPS" value={apps.length} hint="Saved on this desktop" icon={<ShieldCheck size={16}/>} /><StatCard label="TODAY'S TASKS" value={todaysTasks.length} hint="Scheduled for today" icon={<ListTodo size={16}/>} /><StatCard label="COMPLETED" value={todaysTasks.filter((task) => task.status === 'completed').length} hint="Manual task completion" icon={<CheckCircle2 size={16}/>} /></div>
+      <p className="muted-copy">{status === 'active' ? 'At least one scheduled task has reached its start time. The UI policy is active until every scheduled task today is marked completed.' : status === 'released' ? 'Every task scheduled for today is marked completed.' : status === 'armed' ? 'Your selection is saved. The policy will become active at the first scheduled task start time.' : 'Select at least one app to configure the daily policy.'}</p>
+      <div className="notice">Desktop enforcement is intentionally not implemented. This feature does not inspect running processes, terminate apps, or prevent launching them.</div>
+    </section>
+  </div>;
 }
 
 export default function App() {
