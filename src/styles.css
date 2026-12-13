@@ -54,3 +54,10 @@
 .project-detail-task-list{margin-top:12px}
 @media(max-width:900px){.project-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.project-status-breakdown{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:720px){.project-card-expanded{flex-wrap:wrap}.project-open-button{min-width:calc(100% - 54px)}.project-card-actions{margin-left:auto}.project-detail-topbar{align-items:flex-start}.project-detail-topbar .card-actions{flex-wrap:wrap;justify-content:flex-end}.project-overview-top{gap:10px}.project-overview-meta{gap:8px;flex-direction:column;align-items:flex-start}.project-effort-row{gap:10px;flex-direction:column;align-items:flex-start}.project-task-toolbar{align-items:stretch}.project-task-toolbar .search-input,.project-task-toolbar .project-filter{width:100%;max-width:none}.project-task-toolbar .segmented{align-self:flex-start}.project-status-breakdown{gap:6px}.project-status-breakdown>div{padding:8px}}
+
+
+/* App-blocking configuration (UI-only; no process enforcement). */
+.muted-copy{color:var(--muted,#8b9bb1);font-size:12px;line-height:1.65;margin:10px 0 16px;max-width:760px}
+.chip-list{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0;min-height:28px}
+.filter-chip{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--border,rgba(255,255,255,.12));background:rgba(255,255,255,.045);border-radius:999px;padding:6px 8px 6px 12px;color:var(--text,#e6edf7);font-size:12px}
+.icon-button.tiny{width:20px;height:20px;min-width:20px;padding:2px}
